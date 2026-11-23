@@ -1,7 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
-import { Label } from "../ui/label";
+import React, { useEffect, useState } from "react";
 import { Input } from "../ui/input";
 import { MemoMasterType } from "../../../../backend/src/shared/types";
 
@@ -16,108 +15,88 @@ interface searchProps {
   memo: MemoMasterType[];
   handleFilterData: (filteredData: MemoMasterType[]) => void;
 }
+
 const MemoFilter = ({ memo, handleFilterData }: searchProps) => {
-  const [tempFilter, setTempFilter] = useState<MemoMasterType[]>([]);
-
-  const handleData = useMemo(
-    () => handleFilterData(tempFilter),
-    [tempFilter, handleFilterData]
-  );
-
   const [searchParams, setSearchParams] = useState<searchTypes>({
     memoNo: "",
     patient: "",
     doctor: "",
     date: "",
   });
-  const handleSearchParams = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setSearchParams((prev) => {
-      const updatedParams = {
-        ...prev,
-        [e.target.name]: e.target.value,
-      };
 
-      e.target.name === "memoNo" && updatedParams?.memoNo
-        ? setTempFilter(
-            memo.filter((lg) =>
-              lg.memoNo
-                ?.toLowerCase()
-                .includes(updatedParams?.memoNo.toLowerCase())
-            )
-          )
-        : e.target.name === "patient" && updatedParams?.patient
-        ? setTempFilter(
-            memo.filter((lg) =>
-              lg.patient_name
-                ?.toLowerCase()
-                .includes(updatedParams?.patient.toLowerCase())
-            )
-          )
-        : e.target.name === "medicineName" && updatedParams?.doctor
-        ? setTempFilter(
-            memo.filter((lg) =>
-              lg.doctor_name
-                ?.toLowerCase()
-                .includes(updatedParams?.doctor.toLowerCase())
-            )
-          )
-        : e.target.name === "date" && updatedParams?.date
-        ? setTempFilter(
-            memo.filter((lg) =>
-              lg.memoDate
-                ?.toLowerCase()
-                .includes(updatedParams?.date.toLowerCase())
-            )
-          )
-        : setTempFilter(memo);
-
-      return updatedParams;
+  useEffect(() => {
+    const filtered = memo.filter((lg) => {
+      const matchMemo =
+        !searchParams.memoNo ||
+        lg.memoNo?.toLowerCase().includes(searchParams.memoNo.toLowerCase());
+      const matchPatient =
+        !searchParams.patient ||
+        lg.patient_name
+          ?.toLowerCase()
+          .includes(searchParams.patient.toLowerCase());
+      const matchDoctor =
+        !searchParams.doctor ||
+        lg.doctor_name
+          ?.toLowerCase()
+          .includes(searchParams.doctor.toLowerCase());
+      const matchDate =
+        !searchParams.date ||
+        lg.memoDate?.toLowerCase().includes(searchParams.date.toLowerCase());
+      return matchMemo && matchPatient && matchDoctor && matchDate;
     });
+    handleFilterData(filtered);
+  }, [memo, searchParams, handleFilterData]);
+
+  const handleSearchParams = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const { name, value } = e.target;
+    setSearchParams((prev) => ({ ...prev, [name]: value }));
   };
-  handleData;
+
   const filtersInput = [
     {
       name: "memoNo",
       type: "text",
-      ph: "Enter Memo No",
+      ph: "Search memo no...",
       label: "Memo No",
       value: searchParams.memoNo,
     },
     {
       name: "patient",
       type: "text",
-      ph: "Enter Patient Name",
+      ph: "Search patient...",
       label: "Patient Name",
       value: searchParams.patient,
     },
     {
       name: "doctor",
       type: "text",
-      ph: "Enter Doctor Name",
+      ph: "Search doctor...",
       label: "Doctor Name",
       value: searchParams.doctor,
     },
     {
       name: "date",
-      type: "text",
-      ph: "Enter Date",
-      label: "Date",
+      type: "date",
+      ph: "Filter date",
+      label: "Memo Date",
       value: searchParams.date,
     },
   ];
 
   return (
-    <div className="flex flex-row min-w-full flex-wrap justify-start gap-x-4 mb-2">
+    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 w-full">
       {filtersInput.map((ip, key) => (
-        <div className="w-[15vw]" key={key}>
-          <Label>{ip.label}</Label>
+        <div key={key} className="space-y-1">
+          <label className="text-[11px] font-semibold text-[#5E747D]">
+            {ip.label}
+          </label>
           <Input
             type={ip.type}
             placeholder={ip.ph}
             name={ip.name}
             value={ip.value}
-            onChange={(e) => handleSearchParams(e)}
-            className="rounded-sm max-w-[100%] max-h-[30px] focus-visible:ring-0 mt-1"
+            onChange={handleSearchParams}
+            className="h-9 text-xs"
           />
         </div>
       ))}
@@ -126,4 +105,3 @@ const MemoFilter = ({ memo, handleFilterData }: searchProps) => {
 };
 
 export default MemoFilter;
-

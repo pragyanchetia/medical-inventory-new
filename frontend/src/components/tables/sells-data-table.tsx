@@ -1,26 +1,18 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+"use client";
 
+import React, { useCallback, useEffect, useState } from "react";
 import { server } from "@/utils/server";
-
-import Table from "@mui/material/Table";
-import TableBody from "@mui/material/TableBody";
-import TableCell from "@mui/material/TableCell";
-import TableContainer from "@mui/material/TableContainer";
-import TableHead from "@mui/material/TableHead";
-import TableRow from "@mui/material/TableRow";
-
-import TablePagination from '@mui/material/TablePagination';
-
+import TablePagination from "@mui/material/TablePagination";
 import { MemoPricesType } from "../../../../backend/src/shared/types";
-import SellsFilter from "../filters/sells-filter"; 
-import useLoading from "@/hooks/loader.hook"; 
+import SellsFilter from "../filters/sells-filter";
+import useLoading from "@/hooks/loader.hook";
 import ExportTable from "../export";
-import { ScrollArea } from "../ui/scroll-area";
 
 type mostSellingType = {
-  name: string,
-  quantity: number,
-}
+  name: string;
+  quantity: number;
+};
+
 const SellsDataTable = () => {
   const isLoading = useLoading();
   const header = [
@@ -34,262 +26,203 @@ const SellsDataTable = () => {
     "GST",
     "Disc",
     "Total",
-    "Buyer Name",
     "Patient Name",
     "Date",
   ];
 
   const [sells, setSells] = useState<MemoPricesType[]>([]);
-
-  let [totalStocks, setTotalStocks] = useState(0);
-  let totalStocksRef = useRef<number>(totalStocks)
   const [filteredData, setFilteredData] = useState<MemoPricesType[]>([]);
 
-  const handleFilterData = useCallback((filteredData: MemoPricesType[]) => {
-    setFilteredData(() => [...filteredData]);
+  const handleFilterData = useCallback((next: MemoPricesType[]) => {
+    setFilteredData([...next]);
+    setPage(0);
   }, []);
- 
+
   useEffect(() => {
     const getLogs = async () => {
       try {
         const response = await server.get(`/memoRoute/get-sells`);
         setSells(response.data);
       } catch (error) {
-        console.log("Error fetching sells. Error:", error);
+        console.log("Error fetching sells:", error);
       }
     };
     getLogs();
   }, [isLoading]);
-  
+
   useEffect(() => {
-    const handleInitialFilterOptions = () => {
-      setFilteredData(sells);
-    }
-
-    handleInitialFilterOptions();
-
+    setFilteredData(sells);
   }, [sells]);
- 
+
   const [page, setPage] = useState<number>(0);
-  const [rowsPerPage, setRowsPerPage] = useState<number>(6);
+  const [rowsPerPage, setRowsPerPage] = useState<number>(8);
 
-  const handlePageChange = (e: unknown, newPage: number) => {
-    setPage(newPage);
-  };
+  const totalStockSold = filteredData.reduce(
+    (acc, cur) => acc + cur.quantity,
+    0
+  );
+  const totalSellsAmount = filteredData.reduce(
+    (acc, cur) => acc + cur.total_price,
+    0
+  );
 
-  const handleRowsPerPageChange = (event: React.ChangeEvent<HTMLInputElement>) => {
-    setRowsPerPage(parseInt(event.target.value, 10));
-    setPage(1);
-  }
-
-  const totalStockSold = filteredData.reduce((accumulator, currentValue) => {
-    return accumulator + currentValue.quantity
-  }, 0);
-
-  const totalSellsAmount = filteredData.reduce((accumulator, currentValue) => {
-    return accumulator + currentValue.total_price
-  }, 0);
-
-  const totalSellsAmountFixed = parseFloat(totalSellsAmount.toFixed(2));
-  
-  let mostSelling: mostSellingType[] = [];
-
-  
-  filteredData.map((med, key) => {
-    const existingMed = mostSelling.find(item => item.name === med.medicine_name);
-    
-    if (existingMed) {
-      existingMed.quantity += med.quantity;
-    } else {
-      mostSelling.push({ name: med.medicine_name, quantity: med.quantity });
-    }
+  const mostSellingMap = new Map<string, number>();
+  filteredData.forEach((med) => {
+    mostSellingMap.set(
+      med.medicine_name,
+      (mostSellingMap.get(med.medicine_name) || 0) + med.quantity
+    );
   });
-  
-  mostSelling.sort().reverse();
+  const mostSelling: mostSellingType[] = Array.from(mostSellingMap.entries())
+    .map(([name, quantity]) => ({ name, quantity }))
+    .sort((a, b) => b.quantity - a.quantity);
 
   return (
-    <ScrollArea className="h-[90vh]">
-    <div className="grid grid-rows-[.2fr_.8fr] min-w-full">
-    <div className="grid grid-cols-2 gap-4 text-[1rem]">
-      <div className="grid grid-rows-[.1fr_.8fr_.1fr] bg-[#9ba8b3] p-4 mt-7 ml-4 pb-0 rounded-lg gap-3">
-        <div>
-          <h2>Search Medicine</h2>
-        </div>
-     <SellsFilter logs={sells} handleFilterData={handleFilterData} /> 
-     <div className="flex flex-row pr-4 gap-3 mb-4 justify-start bg-[#9ba8b3] rounded-lg items-center">
-            <ExportTable data={filteredData} tableType="sells" />    
+    <div className="space-y-4">
+      {/* Top Logistics & Filter Row */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <div className="lg:col-span-2 bg-white border border-slate-300 rounded-lg p-4 shadow-sm space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-bold text-[#193b4f]">
+              Search Medicine
+            </h2>
+            <ExportTable data={filteredData} tableType="sells" />
           </div>
+          <SellsFilter logs={sells} handleFilterData={handleFilterData} />
+        </div>
+
+        <div className="bg-white border border-slate-300 rounded-lg p-4 shadow-sm space-y-3">
+          <h2 className="text-sm font-bold text-[#193b4f]">Logistics</h2>
+          <div className="grid grid-cols-2 gap-2">
+            <div className="bg-slate-100 border border-slate-200 rounded-md p-2.5">
+              <p className="text-xs text-slate-600">Total Item Sold</p>
+              <p className="text-xl font-bold text-[#193b4f]">
+                {totalStockSold}
+              </p>
+            </div>
+            <div className="bg-slate-100 border border-slate-200 rounded-md p-2.5">
+              <p className="text-xs text-slate-600">Total Sells</p>
+              <p className="text-xl font-bold text-[#193b4f]">
+                ₹{totalSellsAmount.toFixed(2)}
+              </p>
+            </div>
+          </div>
+
+          <div className="bg-slate-100 border border-slate-200 rounded-md p-2.5">
+            <h3 className="text-xs font-bold text-[#193b4f] mb-1">
+              Most Sellings
+            </h3>
+            <div className="max-h-20 overflow-y-auto divide-y divide-slate-200 text-xs">
+              {mostSelling.length > 0 ? (
+                mostSelling.slice(0, 5).map((item, idx) => (
+                  <div key={idx} className="flex justify-between py-1">
+                    <span className="truncate">
+                      {idx + 1}. {item.name}
+                    </span>
+                    <span className="font-semibold ml-2 shrink-0">
+                      {item.quantity}
+                    </span>
+                  </div>
+                ))
+              ) : (
+                <p className="text-slate-500 py-1">None</p>
+              )}
+            </div>
+          </div>
+        </div>
       </div>
 
-      <div className="grid grid-rows-[.1fr_1fr] bg-[#9ba8b3] p-4 my-7 mr-4 rounded-lg">
-        <div>
-          <h2>Logistics</h2>
-        </div>
-        <div className="grid grid-cols-[.4fr_.6fr] gap-3 py-4 pb-0 px-2 pl-0">
-          <div className="bg-slate-300 rounded-sm p-2">
-            <h2 className="text-[15px]">Total Item Sold: <span className="block text-3xl p-1">{totalStockSold}</span></h2>
-            <h2 className="text-[15px]">Total Sells: <span className="block text-3xl p-1">{totalSellsAmountFixed}</span></h2>
-          </div>
-          <div className="bg-slate-300 rounded-sm p-2">
-            <h2>Most Sellings: </h2>
-            <ScrollArea>
-            {mostSelling.map((item, key) => (
-              <div
-                className="grid grid-cols-[.1fr_.8fr_.1fr] text-[13px] border-y-[1.3px] border-slate-200 pr-2"
-                key={key}
-              >
-                <p className=" pl-2 py-1">{key + 1}</p>
-                <p className=" pl-2 py-1 text-start">
-                  {item.name}
-                </p>
-                <p className=" pl-2 py-1 text-start">{item.quantity}</p>
-              </div>
-            ))}
-            </ScrollArea>
-          </div>
-        </div>
-      </div>
-    </div>    
-      <div className="p-2 mb-14 min-w-[70%]">
-        {
-          <TableContainer>
-            <Table sx={{ minWidth: 650 }} aria-label="simple table">
-              <TableHead>
-                <TableRow className="border-2 border-black">
-                  {header.map((head, key) => (
-                    <TableCell
-                      className="border-l-2 border-black"
-                      key={key}
-                    >
-                      <p className="flex justify-center font-bold text-[12px]">
-                        {head}
-                      </p>
-                    </TableCell>
-                  ))}
-                </TableRow>
-              </TableHead>
+      {/* Table */}
+      <div className="bg-white border border-slate-300 rounded-lg shadow-sm overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse min-w-[880px]">
+            <thead>
+              <tr className="bg-[#405D72] text-[#efefef] text-xs font-semibold">
+                {header.map((head, key) => (
+                  <th key={key} className="py-2.5 px-3 whitespace-nowrap">
+                    {head}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200 text-xs">
               {isLoading ? (
-                <p className="ml-5 text-md font-medium mt-2">Loading...</p>
+                <tr>
+                  <td
+                    colSpan={header.length}
+                    className="py-8 text-center text-slate-500"
+                  >
+                    Loading...
+                  </td>
+                </tr>
               ) : filteredData.length > 0 ? (
-                <TableBody className="border-2 border-black">
-                  {filteredData.slice(page * rowsPerPage, page * rowsPerPage + rowsPerPage).map((sell, key) => (
-                    <TableRow
-                      key={key}
-                      sx={{
-                        "&:last-child td, &:last-child th": {},
-                      }}
-                    >
-                      <TableCell
-                        className="border-2 border-black"
-                        align="center"
-                      >
-                        <p className="text-[12px]">{key + 1}</p>
-                      </TableCell>
-                      <TableCell
-                        className="border-2 border-black"
-                        align="left"
-                      >
-                        <p className="text-[12px]">
+                filteredData
+                  .slice(page * rowsPerPage, page * rowsPerPage + rowsPerPage)
+                  .map((sell, key) => (
+                    <tr key={key} className="hover:bg-slate-50">
+                      <td className="py-2.5 px-3">
+                        {page * rowsPerPage + key + 1}
+                      </td>
+                      <td className="py-2.5 px-3 font-mono font-semibold">
                         {sell.memoPriceToMaster?.memoNo}
-                        </p>
-                      </TableCell>
-                      <TableCell
-                        className="border-2 border-black"
-                        align="left"
-                      >
-                        <p className="text-[12px]">{sell.medicine_name}</p>
-                      </TableCell>
-                      <TableCell
-                        className="border-2 border-black"
-                        align="left"
-                      >
-                        <p className="text-[12px]">{sell.batchNo}</p>
-                      </TableCell>
-                      <TableCell
-                        className="border-2 border-black "
-                        align="left"
-                      >
-                        <p className=" text-[12px]">
-                          {sell.expiry?.split("-").reverse().join("-")}
-                        </p>
-                      </TableCell>
-                      <TableCell
-                        className="border-2 border-black"
-                        align="left"
-                      >
-                        <p className=" text-[12px]">{sell.quantity}</p>
-                      </TableCell>
-                      <TableCell
-                        className="border-2 border-black"
-                        align="left"
-                      >
-                        <p className=" text-[12px]">{sell.rate}</p>
-                      </TableCell>
-                      <TableCell
-                        className="border-2 border-black"
-                        align="left"
-                      >
-                        <p className=" text-[12px]">{sell.gst}</p>
-                      </TableCell>
-                      <TableCell
-                        className="border-2 border-black"
-                        align="left"
-                      >
-                        <p className=" text-[12px]">{sell.discount}</p>
-                      </TableCell>
-                      <TableCell
-                        className="border-2 border-black"
-                        align="left"
-                      >
-                        <p className=" text-[12px]">{sell.total_price}</p>
-                      </TableCell>
-                      <TableCell
-                        className="border-2 border-black"
-                        align="left"
-                      >
-                        <p className=" text-[12px]">
-                          {sell.memoPriceToMaster?.buyer_name}
-                        </p>
-                      </TableCell>
-                      <TableCell
-                        className="border-2 border-black"
-                        align="left"
-                      >
-                        <p className=" text-[12px]">
-                          {sell.memoPriceToMaster?.patient_name}
-                        </p>
-                      </TableCell>
-                      <TableCell
-                        className="border-2 border-black"
-                        align="left"
-                      >
-                        <p className=" text-[12px]">
-                          {sell.memoPriceToMaster?.memoDate?.split("-").reverse().join("-")}
-                        </p>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
+                      </td>
+                      <td className="py-2.5 px-3 font-semibold text-[#193b4f]">
+                        {sell.medicine_name}
+                      </td>
+                      <td className="py-2.5 px-3 font-mono">{sell.batchNo}</td>
+                      <td className="py-2.5 px-3 whitespace-nowrap">
+                        {sell.expiry?.split("-").reverse().join("-")}
+                      </td>
+                      <td className="py-2.5 px-3 font-semibold">
+                        {sell.quantity}
+                      </td>
+                      <td className="py-2.5 px-3">₹{sell.rate}</td>
+                      <td className="py-2.5 px-3">{sell.gst}%</td>
+                      <td className="py-2.5 px-3">{sell.discount}%</td>
+                      <td className="py-2.5 px-3 font-semibold">
+                        ₹{sell.total_price}
+                      </td>
+                      <td className="py-2.5 px-3">
+                        {sell.memoPriceToMaster?.patient_name ||
+                          sell.memoPriceToMaster?.buyer_name ||
+                          "—"}
+                      </td>
+                      <td className="py-2.5 px-3 whitespace-nowrap">
+                        {sell.memoPriceToMaster?.memoDate
+                          ?.split("-")
+                          .reverse()
+                          .join("-")}
+                      </td>
+                    </tr>
+                  ))
               ) : (
-                <div className="text-md font-medium p-5">
-                  No Sells Found
-                </div>
+                <tr>
+                  <td
+                    colSpan={header.length}
+                    className="py-8 text-center text-slate-500"
+                  >
+                    No Sells Found
+                  </td>
+                </tr>
               )}
-            </Table>
-          </TableContainer>
-        }
+            </tbody>
+          </table>
+        </div>
+
         <TablePagination
-              rowsPerPageOptions={[6, 10, 25]}
-              component="div"
-              count={filteredData.length}
-              rowsPerPage={rowsPerPage}
-              page={page}
-              onPageChange={handlePageChange}
-              onRowsPerPageChange={handleRowsPerPageChange}
-            />
+          rowsPerPageOptions={[8, 15, 25]}
+          component="div"
+          count={filteredData.length}
+          rowsPerPage={rowsPerPage}
+          page={page}
+          onPageChange={(_e, newPage) => setPage(newPage)}
+          onRowsPerPageChange={(e) => {
+            setRowsPerPage(parseInt(e.target.value, 10));
+            setPage(0);
+          }}
+        />
       </div>
     </div>
-    </ScrollArea>
   );
 };
 

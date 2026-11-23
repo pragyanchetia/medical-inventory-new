@@ -1,37 +1,36 @@
+import React from "react";
+import { CSVLink } from "react-csv";
+import { Button } from "./ui/button";
+import { Download } from "lucide-react";
 
-import React from 'react';
-import { CSVLink } from 'react-csv'; 
-import { Button } from './ui/button';
-
-interface TableProps { 
-  data: any,
-  tableType: 'purchase' | 'sells' | 'inventory'
+interface TableProps {
+  data: any;
+  tableType: "purchase" | "sells" | "inventory";
 }
 
 const ExportTable: React.FC<TableProps> = ({ data, tableType }) => {
-  
   const today = new Date();
-  const date = new Intl.DateTimeFormat('en-GB').format(today); 
+  const date = new Intl.DateTimeFormat("en-GB").format(today);
 
-  let transformedData;
-  let header;
-  if(tableType === 'sells') {
+  let transformedData: any[] = [];
+  let header: { label: string; key: string }[] = [];
+
+  if (tableType === "sells") {
     header = [
-      { label: 'Memo', key: 'Memo' },
-      { label: 'Particulars', key: 'Particulars' },
-      { label: 'Batch', key: 'Batch' },
-      { label: 'Expiry', key: 'Expiry' },
-      { label: 'quantity', key: 'quantity' },
-      { label: 'Rate', key: 'Rate' },
-      { label: 'GST', key: 'GST' },
-      { label: 'MRP', key: 'MRP' },
-      { label: 'Discount', key: 'Discount' },
-      { label: 'Total', key: 'Total' }, 
-      { label: 'Patient', key: 'Patient' },
-      { label: 'Date', key: 'Date' },
-
+      { label: "Memo", key: "Memo" },
+      { label: "Particulars", key: "Particulars" },
+      { label: "Batch", key: "Batch" },
+      { label: "Expiry", key: "Expiry" },
+      { label: "Quantity", key: "quantity" },
+      { label: "Rate", key: "Rate" },
+      { label: "GST", key: "GST" },
+      { label: "MRP", key: "MRP" },
+      { label: "Discount", key: "Discount" },
+      { label: "Total", key: "Total" },
+      { label: "Patient", key: "Patient" },
+      { label: "Date", key: "Date" },
     ];
-    transformedData = data.map((item: any) => ({
+    transformedData = (data || []).map((item: any) => ({
       Memo: item.memoPriceToMaster?.memoNo,
       Particulars: item.medicine_name,
       Batch: item.batchNo,
@@ -44,24 +43,24 @@ const ExportTable: React.FC<TableProps> = ({ data, tableType }) => {
       Total: item.total_price,
       Buyer: item.memoPriceToMaster?.buyer_name,
       Patient: item.memoPriceToMaster?.patient_name,
-      Date: item.memoPriceToMaster?.memoDate
+      Date: item.memoPriceToMaster?.memoDate,
     }));
-  } else if(tableType === 'purchase')  {
+  } else if (tableType === "purchase") {
     header = [
-      { label: 'Particulars', key: 'Particulars' },
-      { label: 'Batch', key: 'Batch' },
-      { label: 'quantity', key: 'quantity' },
-      { label: 'Expiry', key: 'Expiry' },
-      { label: 'Rate', key: 'Rate' },
-      { label: 'GST', key: 'GST' },
-      { label: 'MRP', key: 'MRP' },
-      { label: 'Discount', key: 'Discount' },
-      { label: 'Total', key: 'Total' },
-      { label: 'Invoice Id', key: 'InvoiceId' },
-      { label: 'Invoice Date', key: 'InvoiceDate' },
-      { label: 'Vendor', key: 'Vendor' },
+      { label: "Particulars", key: "Particulars" },
+      { label: "Batch", key: "Batch" },
+      { label: "Quantity", key: "quantity" },
+      { label: "Expiry", key: "Expiry" },
+      { label: "Rate", key: "Rate" },
+      { label: "GST", key: "GST" },
+      { label: "MRP", key: "MRP" },
+      { label: "Discount", key: "Discount" },
+      { label: "Total", key: "Total" },
+      { label: "Invoice Id", key: "InvoiceId" },
+      { label: "Invoice Date", key: "InvoiceDate" },
+      { label: "Vendor", key: "Vendor" },
     ];
-    transformedData = data.map((item: any) => ({ 
+    transformedData = (data || []).map((item: any) => ({
       Particulars: item.medicine_name,
       Batch: item.batchNo,
       quantity: item.quantity,
@@ -75,21 +74,21 @@ const ExportTable: React.FC<TableProps> = ({ data, tableType }) => {
       InvoiceDate: item.invoicePriceToMaster?.invoice_date,
       Vendor: item.invoicePriceToMaster?.invoiceToVendor?.vendor_name,
     }));
-  } else if(tableType === 'inventory')  {
+  } else if (tableType === "inventory") {
     header = [
-      { label: 'Particulars', key: 'Particulars' },
-      { label: 'Batch', key: 'Batch' },
-      { label: 'MFG', key: 'MFG' },
-      { label: 'Pack', key: 'Pack' },
-      { label: 'Location', key: 'Location' },
-      { label: 'HSN', key: 'HSN' },
-      { label: 'Quantity', key: 'Quantity' },
-      { label: 'MRP', key: 'MRP' },
-      { label: 'Rate', key: 'Rate' },
-      { label: 'Total', key: 'Total' },
-      { label: 'Expiry', key: 'Expiry' },
+      { label: "Particulars", key: "Particulars" },
+      { label: "Batch", key: "Batch" },
+      { label: "MFG", key: "MFG" },
+      { label: "Pack", key: "Pack" },
+      { label: "Location", key: "Location" },
+      { label: "HSN", key: "HSN" },
+      { label: "Quantity", key: "Quantity" },
+      { label: "MRP", key: "MRP" },
+      { label: "Rate", key: "Rate" },
+      { label: "Total", key: "Total" },
+      { label: "Expiry", key: "Expiry" },
     ];
-    transformedData = data.map((item: any) => ({ 
+    transformedData = (data || []).map((item: any) => ({
       Particulars: item.batchToMedicine?.medicine_name,
       Batch: item.batchNo,
       MFG: item.batchToMedicine?.mfgBy,
@@ -104,18 +103,18 @@ const ExportTable: React.FC<TableProps> = ({ data, tableType }) => {
     }));
   }
 
-
-  return ( 
-      <CSVLink
-        headers={header}
-        data={transformedData}
-        filename={`${date}.csv`}
-        style={{ textDecoration: 'none' }}
-      >
-        <Button className="hover:text-green-500 mt-3 mr-5">
-          Export Table
-        </Button>
-      </CSVLink> 
+  return (
+    <CSVLink
+      headers={header}
+      data={transformedData}
+      filename={`${tableType}_${date}.csv`}
+      style={{ textDecoration: "none" }}
+    >
+      <Button type="button" size="sm">
+        <Download className="w-3.5 h-3.5 mr-1.5" />
+        Export Table
+      </Button>
+    </CSVLink>
   );
 };
 

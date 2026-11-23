@@ -1,10 +1,9 @@
 
 import React from "react";
-
-import { Footnote, PageBottom } from "@fileforge/react-print";
 import { TotalsProps, VendorProps } from "../blocks/create-invoice";
 import { MedicineSelected } from "../forms/invoice-form";
 import { cn } from "@/lib/utils";
+import { useAuth } from "@/hooks/auth-context";
 import { GetMedicines } from "../../../../backend/src/shared/types";
 
 type recieptType = {
@@ -18,6 +17,7 @@ const VendorReceipt: React.FC<recieptType> = ({
   totals,
   vendorDetails,
 }) => {
+  const { shop } = useAuth();
   const months = [
     "January",
     "February",
@@ -43,14 +43,22 @@ const VendorReceipt: React.FC<recieptType> = ({
 
   return (
     <div className="mt-5 space-y-4">
-      <div className="flex justify-center items-center flex-col gap-3">
-        <h1 className="uppercase text-4xl text-center">Kusum Medical Store</h1>
+      <div className="flex justify-center items-center flex-col gap-2">
+        <h1 className="uppercase text-4xl text-center">
+          {shop?.shop_name || "Medical Store"}
+        </h1>
+        {shop?.address && (
+          <p className="uppercase text-[1rem] text-center">{shop.address}</p>
+        )}
         <p className="uppercase text-[1rem] text-center">
-          Near Shristi Hostipal
+          D.L. No: {shop?.dl_no || "—"}, GSTIN: {shop?.gstin || "—"}
         </p>
-        <p className="uppercase text-[1rem] text-center">
-          D.L. No: D/DR-423/424, GSTIN: 18DCBPS6147EE2G
-        </p>
+        {shop?.primary_phone && (
+          <p className="text-[0.85rem] text-center">
+            Contact: {shop.primary_phone}
+            {shop.alternate_phone ? ` / ${shop.alternate_phone}` : ""}
+          </p>
+        )}
       </div>
       <div className="grid grid-cols-2 px-5 border-gray-700 border-[1px] text-[.7rem]">
         <div className="p-3 space-y-1 font-semibold border-gray-700 border-r-[1px] ">
@@ -73,46 +81,55 @@ const VendorReceipt: React.FC<recieptType> = ({
       </p>
 
       <table className="w-full my-12 border-[1px] border-black">
-        <tr className="border-b-[1px] border-black">
-          <th className={cn(th)}>Sl.</th>
-          <th className={cn(th)}>Particulars</th>
-          <th className={cn(th)}>Pack</th>
-          <th className={cn(th)}>Mfg By</th>
-          <th className={cn(th)}>Batch No</th>
-          <th className={cn(th)}>Expiry</th>
-          <th className={cn(th)}>Qty</th>
-          <th className={cn(th)}>MRP</th>
-          <th className={cn(th)}>Rate</th>
-          <th className={cn(th)}>Disc&#x25;</th>
-          <th className={cn(th)}>GST&#x25;</th>
-          <th className={cn(th)}>Amount</th>
-        </tr>
-        {medicines.map((meds, key) => (
-          <tr key={key}>
-            <td className={cn(tr)}>{key+1}</td>
-            <td className={cn(tr)}>{meds.batchToMedicine?.medicine_name}</td>
-            <td className={cn(tr)}>{meds.batchToMedicine?.pack}</td> 
-            <td className={cn(tr)}>{meds.batchToMedicine?.mfgBy}</td>
-            <td className={cn(tr)}>{meds.batchNo}</td>
-            <td className={cn(tr)}>{meds.expiry}</td>
-            <td className={cn(tr, "text-end pr-2")}>{meds.quantity}</td>
-            <td className={cn(tr, "text-end pr-2")}>&#x20B9;{meds.mrp}</td>
-            <td className={cn(tr, "text-end pr-2")}>&#x20B9;{meds.rate}</td>
-            <td className={cn(tr, "text-end pr-2")}>{meds.discount}&#x25;</td>
-            <td className={cn(tr, "text-end pr-2")}>{meds.gst}&#x25;</td>
-            <td className={cn(tr, "text-end pr-2")}>&#x20B9;{meds.total_amount}</td>
+        <thead>
+          <tr className="border-b-[1px] border-black">
+            <th className={cn(th)}>Sl.</th>
+            <th className={cn(th)}>Particulars</th>
+            <th className={cn(th)}>Pack</th>
+            <th className={cn(th)}>Mfg By</th>
+            <th className={cn(th)}>Batch No</th>
+            <th className={cn(th)}>Expiry</th>
+            <th className={cn(th)}>Qty</th>
+            <th className={cn(th)}>MRP</th>
+            <th className={cn(th)}>Rate</th>
+            <th className={cn(th)}>Disc&#x25;</th>
+            <th className={cn(th)}>GST&#x25;</th>
+            <th className={cn(th)}>Amount</th>
           </tr>
-        ))}
+        </thead>
+        <tbody>
+          {medicines.map((meds, key) => (
+            <tr key={meds.batchNo || key}>
+              <td className={cn(tr)}>{key + 1}</td>
+              <td className={cn(tr)}>{meds.batchToMedicine?.medicine_name}</td>
+              <td className={cn(tr)}>{meds.batchToMedicine?.pack}</td>
+              <td className={cn(tr)}>{meds.batchToMedicine?.mfgBy}</td>
+              <td className={cn(tr)}>{meds.batchNo}</td>
+              <td className={cn(tr)}>{meds.expiry}</td>
+              <td className={cn(tr, "text-end pr-2")}>{meds.quantity}</td>
+              <td className={cn(tr, "text-end pr-2")}>&#x20B9;{meds.mrp}</td>
+              <td className={cn(tr, "text-end pr-2")}>&#x20B9;{meds.rate}</td>
+              <td className={cn(tr, "text-end pr-2")}>{meds.discount}&#x25;</td>
+              <td className={cn(tr, "text-end pr-2")}>{meds.gst}&#x25;</td>
+              <td className={cn(tr, "text-end pr-2")}>
+                &#x20B9;
+                {Number(
+                  meds.total_updated_amount ?? meds.rate * meds.quantity
+                ).toFixed(2)}
+              </td>
+            </tr>
+          ))}
+        </tbody>
       </table>
       <div className="text-end pr-11 py-3 border-[1px] border-black text-[1rem]">
-        <p>Total: {totals.grossPrice}</p>
-        <p>Discount: {totals.totalDiscount}</p>
-        <p>Gst: {totals.totalGst}</p>
-        <p className="font-semibold text-[1.25rem]">Grand Total: {totals.grandTotal}</p>
+        <p>Total: &#x20B9;{Number(totals.grossPrice || 0).toFixed(2)}</p>
+        <p>Discount: &#x20B9;{Number(totals.totalDiscount || 0).toFixed(2)}</p>
+        <p>Gst: &#x20B9;{Number(totals.totalGst || 0).toFixed(2)}</p>
+        <p className="font-semibold text-[1.25rem]">
+          Grand Total: &#x20B9;{Number(totals.grandTotal || 0).toFixed(2)}
+        </p>
       </div> 
-      <PageBottom>
-        <div className="h-px bg-gray-300 my-4" />
-      </PageBottom>
+      <div className="h-px bg-gray-300 my-4" />
     </div>
   );
 };

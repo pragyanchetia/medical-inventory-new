@@ -1,32 +1,37 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-
-import Checkbox from '@mui/material/Checkbox';
-import TextField from '@mui/material/TextField';
-import Autocomplete from '@mui/material/Autocomplete';
-import { MdCheckBoxOutlineBlank, MdCheckBox } from "react-icons/md";
-
-const icon = <MdCheckBoxOutlineBlank />;
-const checkedIcon = <MdCheckBox />;
-
+import Checkbox from "@mui/material/Checkbox";
+import TextField from "@mui/material/TextField";
+import Autocomplete from "@mui/material/Autocomplete";
+import { CheckSquare, Square } from "lucide-react";
 import { server } from "@/utils/server";
 import { GetMedicines } from "../../../backend/src/shared/types";
-import useLoading from "@/hooks/loader.hook"; 
+import useLoading from "@/hooks/loader.hook";
+
+const icon = <Square className="w-4 h-4 text-slate-500" />;
+const checkedIcon = <CheckSquare className="w-4 h-4 text-[#405D72]" />;
 
 interface selectedMedicineProp {
-    selectedMedicines: GetMedicines[],
-    handleSelectedMedicines: (newSelectedMedicine: GetMedicines[]) => void;
-    stockOnly: boolean;
+  selectedMedicines: GetMedicines[];
+  handleSelectedMedicines: (newSelectedMedicine: GetMedicines[]) => void;
+  stockOnly: boolean;
 }
-const MedicineListStocked = ({selectedMedicines, handleSelectedMedicines, stockOnly}: selectedMedicineProp) => {
-  const [medicines, setMedicines] = useState<GetMedicines[]>([]);
 
+const MedicineListStocked = ({
+  selectedMedicines,
+  handleSelectedMedicines,
+  stockOnly,
+}: selectedMedicineProp) => {
+  const [medicines, setMedicines] = useState<GetMedicines[]>([]);
   const isLoading = useLoading();
+
   useEffect(() => {
     const getMedicines = async () => {
       try {
-        const stockOnlyRoute = stockOnly ? "/tableRoute/get-stocked-med" : "/tableRoute/get-all-med"
+        const stockOnlyRoute = stockOnly
+          ? "/tableRoute/get-stocked-med"
+          : "/tableRoute/get-all-med";
         const response = await server.get(stockOnlyRoute);
         setMedicines(response.data);
       } catch (error) {
@@ -36,46 +41,73 @@ const MedicineListStocked = ({selectedMedicines, handleSelectedMedicines, stockO
     getMedicines();
   }, [stockOnly]);
 
-  const defaultMedicines = medicines.filter(med=> selectedMedicines?.some(selectedMed=> selectedMed.batchNo === med.batchNo))
-  const handleChange = (newValue: GetMedicines[]) => {
-    
-    handleSelectedMedicines(newValue); 
-  };
+  const defaultMedicines = medicines.filter((med) =>
+    selectedMedicines?.some((selectedMed) => selectedMed.batchNo === med.batchNo)
+  );
+
+  if (isLoading) {
+    return <p className="text-sm text-slate-600">Loading medicines...</p>;
+  }
+
   return (
-    isLoading ? <p>Autocomplete...</p> :
-    <div className='flex flex-row gap-3 items-center'>
+    <div className="w-full max-w-xl">
       <Autocomplete
         multiple
-        id="checkboxes-tags-demo"
-        options={medicines} 
-        defaultValue={defaultMedicines}
-        defaultChecked={true}
-        disableCloseOnSelect  
-        getOptionLabel={(option) => option?.batchToMedicine?.medicine_name as string} 
-        onChange={(event: any, newValue: GetMedicines[]) =>{
-            handleChange(newValue)
+        id="medicine-batch-selector"
+        options={medicines}
+        value={defaultMedicines}
+        disableCloseOnSelect
+        isOptionEqualToValue={(opt, val) => opt.batchNo === val.batchNo}
+        getOptionLabel={(option) =>
+          `${option?.batchToMedicine?.medicine_name || ""} (${option.batchNo})`
+        }
+        onChange={(_event: any, newValue: GetMedicines[]) => {
+          handleSelectedMedicines(newValue);
         }}
         renderOption={(props, option, { selected }) => {
           const { key, ...optionProps } = props;
           return (
-            <li key={key} {...optionProps}>
-              <Checkbox
-                icon={icon}
-                checkedIcon={checkedIcon}
-                style={{ marginRight: 8 }}
-                checked={selected}
-              />
-              <div className="grid grid-cols-2 gap-4">
-                <p>{option.batchToMedicine?.medicine_name}</p>
-                <p className="text-end">{option.batchNo}</p>
+            <li
+              key={key}
+              {...optionProps}
+              className="flex items-center justify-between px-3 py-1.5 text-xs hover:bg-slate-100 cursor-pointer"
+            >
+              <div className="flex items-center gap-2">
+                <Checkbox
+                  icon={icon}
+                  checkedIcon={checkedIcon}
+                  style={{ padding: 4 }}
+                  checked={selected}
+                />
+                <span className="font-medium text-[#193b4f]">
+                  {option.batchToMedicine?.medicine_name}
+                </span>
               </div>
-              
+              <span className="font-mono text-slate-600 ml-3">
+                {option.batchNo} (Qty: {option.quantity})
+              </span>
             </li>
           );
         }}
-        style={{ width: 500 }}
+        sx={{
+          width: "100%",
+          "& .MuiOutlinedInput-root": {
+            borderRadius: "6px",
+            backgroundColor: "#ffffff",
+            fontSize: "13px",
+            padding: "3px 8px",
+            "& fieldset": { borderColor: "#cbd5e1" },
+            "&:hover fieldset": { borderColor: "#405D72" },
+            "&.Mui-focused fieldset": { borderColor: "#405D72" },
+          },
+        }}
         renderInput={(params) => (
-          <TextField {...params} label="Checkboxes" placeholder="Favorites" />
+          <TextField
+            {...params}
+            size="small"
+            label="Select Medicines"
+            placeholder="Search medicines..."
+          />
         )}
       />
     </div>

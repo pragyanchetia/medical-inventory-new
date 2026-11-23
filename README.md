@@ -1,125 +1,129 @@
-# Medical Inventory Management System
+# Medical Store RMS — Retail & Inventory Management Suite
 
-A full-stack web application for managing medical inventory, tracking medicine stock, maintaining supplier and purchase records, and handling sales and billing workflows.
+A full-stack desktop application for pharmacy retail, wholesale purchase invoicing, batch-level inventory tracking, customer memo billing, and local SQLite backup/restore — packaged as a standalone Windows desktop installer with **Tauri v2**, **Next.js 14**, **Express**, and **Prisma (SQLite)**.
 
-## Overview
+---
 
-The Medical Inventory Management System is designed to organize day-to-day inventory operations for a medical business. It provides a centralized interface for managing medicine details, monitoring batch-level stock and expiry information, recording purchases, and maintaining sales and billing records.
+## Download (Windows Installer)
 
-The application uses a React-based frontend, a Node.js backend, and Prisma ORM with SQLite for data persistence.
+Download and run the pre-built Windows x64 installer directly from this repository:
 
-## Features
+- **[Medical-Store-RMS-1.0.0-x64-setup.exe](./releases/Medical-Store-RMS-1.0.0-x64-setup.exe)** (NSIS x64 Setup, ~29 MB)
 
-- **Medicine Management:** Maintain medicine records, including product details, manufacturers, packaging information, HSN details, and related inventory data.
-- **Inventory Tracking:** Organize stock at the batch level and maintain expiry information.
-- **Supplier Management:** Maintain vendor information for purchase-related operations.
-- **Purchase Management:** Record purchase invoices and manage their associated line items.
-- **Sales and Billing:** Maintain sales memos and billing information, including patient and doctor details where applicable, along with invoice totals.
-- **Form Validation:** Use structured form handling and schema validation for supported input workflows.
-- **Database Management:** Use Prisma ORM and SQLite to manage application data and database migrations.
+> No external Node.js, database server, or runtime installation is required. The installer bundles the UI, a self-contained Node.js SEA backend sidecar, and a pristine SQLite template database.
 
-## Technology Stack
+---
 
-### Frontend
-- Next.js
-- React
-- TypeScript
-- Material UI
-- Radix UI
-- React Hook Form
-- Zod
+## Key Features
 
-### Backend
-- Node.js
-- Express.js
-- TypeScript
-- Prisma ORM
-- SQLite
+- **Role-Based Access Control (Admin & Employer)**
+  - One-time **Shop & Admin registration** with 6-digit OTP verification.
+  - Admin can create, enable/disable, reset passwords for, and delete **Employer (`empId`)** accounts, as well as edit shop details (GSTIN, D.L. No., address, contacts).
+- **Inventory & Batch Management**
+  - Track medicines by batch number, expiry date, rack/location, HSN code, pack, manufacturer, MRP, purchase rate, GST %, and discount %.
+  - Live logistics indicators for total stock, stock valuation, low-stock alerts, and expiring-soon batches (within 45 days).
+  - Admin quick stock top-up and batch deletion with automatic `Inventory.total_stock` synchronization.
+- **Wholesaler & Purchase Invoicing**
+  - Register wholesalers with unique ID, name, D.L. No., GSTIN, and phone number.
+  - Create purchase invoices that atomically increment batch and total inventory stock and generate printable vendor receipts.
+- **Customer Memos & Billing**
+  - Auto-generated collision-free memo numbers prefixed by shop initials and `YYMM`.
+  - Real-time rupee-accurate gross, discount, GST, and grand total calculation.
+  - Atomic stock deduction with stock-cap validation (prevents overselling / negative stock).
+  - Admin memo editing (within a 10-day window) with automatic inventory stock delta reconciliation and printable customer receipts.
+- **Searchable Data Tables & CSV Export**
+  - Dedicated views for Inventory, Wholesalers, Purchases, Sells (with top-selling summary), and Memos, with multi-field filtering, pagination, and one-click CSV export.
+- **Safe Database Backup & Restore**
+  - Admin-only `.db` backup download and restore.
+  - Validates SQLite file headers, clears stale WAL/SHM files, verifies schema integrity, and automatically rolls back to the previous database if restore fails.
 
-### Authentication and Security
-- JWT-based authentication
-- bcrypt for password hashing
-
-### Supporting Tools
-- Axios for HTTP requests
-- Prisma migrations for database schema management
+---
 
 ## Architecture
 
-The application follows a client-server architecture:
+| Layer | Technology | Role |
+| --- | --- | --- |
+| **Desktop Shell** | Tauri v2 (Rust) | Native Windows window, single-instance guard, sidecar lifecycle management (`src-tauri/`) |
+| **Frontend UI** | Next.js 14 (App Router), Tailwind CSS, Radix UI, MUI, Zod | Static exported UI (`frontend/out/`) loaded inside the Tauri WebView |
+| **Backend Sidecar** | Express, TypeScript, Prisma ORM, SQLite, Node 22 SEA | Bundled into a standalone executable (`backend-x86_64-pc-windows-msvc.exe`) listening on `127.0.0.1:4000` |
 
-1. **Frontend:** Provides the user interface for inventory, purchase, and billing workflows.
-2. **Backend API:** Handles application requests and business logic.
-3. **Database:** Stores application records using SQLite, accessed through Prisma ORM.
+### Desktop Data & Logs Directory (Windows)
 
-## Getting Started
+On first launch, the desktop app initializes writable folders under `%APPDATA%\com.medstore.rms\`:
+
+- `database\shop.db` — Local SQLite database (bootstrapped from the bundled empty `template.db`)
+- `config\jwt-secret.key` — Per-installation persistent JWT signing secret
+- `config\.env` — Optional SMS provider configuration (`SMS_PROVIDER`, `TWILIO_*`, or `FAST2SMS_API_KEY`)
+- `logs\latest-otp.txt` — Local OTP code file when registering Admin without an external SMS gateway
+- `logs\backend.log` — Backend sidecar stdout/stderr logs
+
+---
+
+## Local Development
 
 ### Prerequisites
 
-Install the following tools before running the application:
-
-- Node.js and npm
-- Git
-
-### Clone the Repository
-
-```bash
-git clone https://github.com/pragyanchetia/medical-inventory-new.git
-cd medical-inventory-new
-```
+- **Node.js 22+**
+- **Rust (stable)** + **Visual Studio 2022 Build Tools** (Desktop development with C++) for Tauri builds
 
 ### Install Dependencies
 
-Install the dependencies separately in the frontend and backend directories, using the package files provided by the repository.
-
 ```bash
-cd frontend
 npm install
+npm --prefix backend install
+npm --prefix frontend install
 ```
 
-```bash
-cd ../backend
-npm install
-```
-
-> **Note:** Adjust the directory names if the repository uses a different frontend/backend structure. Use the scripts defined in each `package.json` to start the respective services.
-
-### Configure Environment Variables
-
-Create the environment files required by the frontend and backend. Configure the API URL, authentication secrets, and database connection according to the project's configuration.
-
-Do not commit `.env` files, credentials, or production secrets to GitHub.
-
-### Database Setup
-
-Configure the SQLite database connection used by Prisma. If the project defines Prisma migrations, apply the appropriate migrations using the scripts or commands specified in the repository.
-
-For example, where supported by the project's Prisma configuration:
+### Run Backend & Frontend Separately (Web Dev Mode)
 
 ```bash
+# Terminal 1 — Backend API (http://127.0.0.1:4000)
+cd backend
 npx prisma generate
-npx prisma migrate deploy
+npm run dev
+
+# Terminal 2 — Frontend UI (http://localhost:3000)
+cd frontend
+npm run dev
 ```
 
-For local development, use the migration workflow documented by the project. Back up any existing database before applying migrations to a database containing important data.
+### Run Tauri Desktop Dev Mode
 
-### Run the Application
+```bash
+npm run desktop:dev
+```
 
-Start the backend and frontend using the development scripts defined in their respective `package.json` files. Open the local frontend URL printed by the frontend development server.
+---
 
-Refer to the actual project configuration for the correct ports, environment variables, and startup commands.
+## Building the Windows Desktop Installers
 
-## Project Structure
+### Prepare Desktop Assets Only (Icons + Sidecar + Static UI)
 
-The application contains frontend and backend code, database configuration, and supporting application modules. Refer to the repository directories for the current implementation structure.
+```bash
+npm run desktop:prepare
+```
 
-## Future Improvements
+This runs `scripts/build-desktop-assets.mjs`, which:
+1. Extracts and generates the full Tauri icon set (`scripts/extract-icons.mjs`).
+2. Bundles the backend with `esbuild`, builds the Node 22 SEA sidecar binary, stages the Prisma native engine, and creates a pristine `template.db` from all Prisma migrations (`scripts/build-sidecar.mjs`).
+3. Exports the static Next.js production bundle to `frontend/out/` (`scripts/export-frontend.mjs`).
 
-- Add automated unit and integration tests.
-- Strengthen request validation and role-based access control.
-- Improve error handling and audit logging.
-- Document database backup and restoration procedures.
-- Add deployment configuration and production-readiness checks.
+### Full Production Build (NSIS `.exe` + `.msi`)
+
+```bash
+npm run desktop:build
+```
+
+Generated artifacts:
+- `src-tauri/target/release/medical-store-rms.exe`
+- `src-tauri/target/release/bundle/nsis/Medical Store RMS_1.0.0_x64-setup.exe`
+- `src-tauri/target/release/bundle/msi/Medical Store RMS_1.0.0_x64_en-US.msi`
+
+### Automated GitHub Actions Release
+
+Pushing a version tag (e.g., `v1.0.0`) or manually triggering [release-desktop.yml](./.github/workflows/release-desktop.yml) automatically builds and uploads both the NSIS `.exe` and `.msi` Windows installers as workflow artifacts.
+
+---
 
 ## Disclaimer
 

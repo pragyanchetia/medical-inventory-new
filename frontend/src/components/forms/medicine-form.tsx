@@ -1,11 +1,9 @@
 "use client";
 
-import React, { useState } from "react"; 
+import React, { useState } from "react";
 import * as z from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
-
-
 import {
   Form,
   FormControl,
@@ -14,32 +12,61 @@ import {
   FormLabel,
   FormMessage,
 } from "@/components/ui/form";
-
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { server } from "@/utils/server";
-import { cn } from "@/lib/utils";
 
 const formSchema = z.object({
-  medicine_name: z.string({required_error: "This field is required!"}).min(1, { message: "This field is Required!" }),
-  pack: z.string({message: "This field is required!"}).min(1, { message: "This field is Required!" }),
-  mfgBy: z.string({required_error: "This field is required!"}).min(1, { message: "This field is Required!" }),
-  batchNo: z.string({required_error: "This field is required!"}).min(1, { message: "This field is Required!" }),
-  quantity: z.coerce.number({message: "This field is required!"}).min(1, { message: "This field is Required!" }),
-  location: z.string({required_error: "This field is required!"}).min(1, { message: "This field is Required!" }),
-  mrp: z.coerce.number({message: "This field is required!"}).min(1, { message: "This field is Required!" }),
-  rate: z.coerce.number({message: "This field is required!"}).min(1, { message: "This field is Required!" }),
-  gst: z.coerce.number({message: "This field is required!"}).min(1, { message: "This field is Required!" }),
-  discount: z.coerce.number({message: "This field is required!"}).min(1, { message: "This field is Required!" }),
-  expiry: z.coerce.date({
-      errorMap: (issue, { defaultError }) => ({
-        message:
-          issue.code === "invalid_date"
-            ? "This field is Required!"
-            : defaultError,
-      }),
-    })
-    .min(new Date(), { message: "Expiry Date must be in future!" }),
+  medicine_name: z
+    .string({ required_error: "This field is required!" })
+    .trim()
+    .min(1, { message: "This field is Required!" }),
+  pack: z
+    .string({ message: "This field is required!" })
+    .trim()
+    .min(1, { message: "This field is Required!" }),
+  mfgBy: z
+    .string({ required_error: "This field is required!" })
+    .trim()
+    .min(1, { message: "This field is Required!" }),
+  batchNo: z
+    .string({ required_error: "This field is required!" })
+    .trim()
+    .min(1, { message: "This field is Required!" }),
+  quantity: z.coerce
+    .number({ message: "This field is required!" })
+    .int({ message: "Quantity must be a whole number!" })
+    .min(1, { message: "Quantity must be at least 1!" }),
+  location: z
+    .string({ required_error: "This field is required!" })
+    .trim()
+    .min(1, { message: "This field is Required!" }),
+  mrp: z.coerce
+    .number({ message: "This field is required!" })
+    .positive({ message: "MRP must be greater than 0!" }),
+  rate: z.coerce
+    .number({ message: "This field is required!" })
+    .positive({ message: "Rate must be greater than 0!" }),
+  gst: z.coerce
+    .number({ message: "This field is required!" })
+    .min(0, { message: "GST cannot be negative!" })
+    .max(100, { message: "GST cannot exceed 100%!" }),
+  discount: z.coerce
+    .number({ message: "This field is required!" })
+    .min(0, { message: "Discount cannot be negative!" })
+    .max(100, { message: "Discount cannot exceed 100%!" }),
+  expiry: z
+    .string({ required_error: "This field is required!" })
+    .min(1, { message: "This field is Required!" })
+    .refine(
+      (val) => {
+        const parsed = new Date(val);
+        const todayStart = new Date();
+        todayStart.setHours(0, 0, 0, 0);
+        return !isNaN(parsed.getTime()) && parsed > todayStart;
+      },
+      { message: "Expiry Date must be in the future!" }
+    ),
 });
 
 const defaultValues = {
@@ -47,55 +74,44 @@ const defaultValues = {
   pack: "",
   mfgBy: "",
   batchNo: "",
-  quantity: parseInt(""),
+  quantity: "" as unknown as number,
   location: "",
-  mrp: parseInt(""),
-  rate: parseInt(""),
-  gst: parseInt(""),
-  discount: parseInt(""),
-  expiry: new Date(), 
+  mrp: "" as unknown as number,
+  rate: "" as unknown as number,
+  gst: "" as unknown as number,
+  discount: "" as unknown as number,
+  expiry: "",
 };
 
-
 const MedicineForm = () => {
-
   const form = useForm<z.infer<typeof formSchema>>({
     resolver: zodResolver(formSchema),
-    defaultValues
+    defaultValues,
   });
 
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
-  const [alertMessage, setAlertMessage] = useState<string>(""); 
+  const [alertMessage, setAlertMessage] = useState<string>("");
+  const [alertError, setAlertError] = useState<boolean>(false);
 
-  const alertWindow = (message: string) => {
-    setAlertMessage(message); 
-    setTimeout(()=> setAlertMessage(""), 2000);
-  }
+  const alertWindow = (message: string, isError = false) => {
+    setAlertMessage(message);
+    setAlertError(isError);
+    setTimeout(() => setAlertMessage(""), 3000);
+  };
 
   const onSubmit = async (values: z.infer<typeof formSchema>) => {
-    setIsSubmitting(true); 
-
-    const date = values.expiry.toISOString().substring(0, 10);
-
-    const data = {
-      ...values,
-      expiry: date,
-    };
-    try { 
-      await server.post(
-        `/tableRoute/add-new-med`,
-        data
-      ).then((res) => {
-        alertWindow(res.data.message || "Error Creating Medicines");
-        if (res.status === 201) {
-          form.reset(defaultValues);
-        }
-      });  
-
-    } catch (error: any) {
-      if (error) { 
-        alertWindow(error.response?.data?.message);
+    setIsSubmitting(true);
+    try {
+      const res = await server.post(`/tableRoute/add-new-med`, values);
+      alertWindow(res.data?.message || "Medicine added successfully!", false);
+      if (res.status === 201) {
+        form.reset(defaultValues);
       }
+    } catch (error: any) {
+      alertWindow(
+        error?.response?.data?.message || "Error adding medicine",
+        true
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -116,63 +132,75 @@ const MedicineForm = () => {
       type: "number",
       Label: "Quantity",
       ph: "Enter quantity",
+      step: "1",
     },
     {
       name: "location",
       type: "text",
       Label: "Location",
-      ph: "Enter Location",
+      ph: "Enter location",
     },
-    { name: "mrp", type: "number", Label: "MRP (Rs)", ph: "Enter mrp" },
-    { name: "rate", type: "number", Label: "Rate (Rs)", ph: "Enter rate" },
-    { name: "gst", type: "number", Label: "GST (%)", ph: "Enter gst" },
+    { name: "mrp", type: "number", Label: "MRP (Rs)", ph: "Enter mrp", step: "0.01" },
+    { name: "rate", type: "number", Label: "Rate (Rs)", ph: "Enter rate", step: "0.01" },
+    { name: "gst", type: "number", Label: "GST (%)", ph: "Enter gst", step: "0.01" },
     {
       name: "discount",
       type: "number",
-      Label: "discount (%)",
+      Label: "Discount (%)",
       ph: "Enter discount",
+      step: "0.01",
     },
     { name: "expiry", type: "date", Label: "Expiry Date", ph: "" },
   ];
 
   return (
-    <Form {...form}> 
-      <form
-        onSubmit={form.handleSubmit(onSubmit)}
-        className="flex flex-col justify-start items-start ml-7 mt-4"
-      >
-        <div className="text-xl mb-3 text-red-500 font-semibold">
-          <h3>{alertMessage}</h3>
+    <div className="bg-white border border-slate-300 rounded-lg p-6 shadow-sm space-y-4">
+      {alertMessage && (
+        <div
+          className={`px-3.5 py-2 rounded border text-xs font-semibold ${
+            alertError
+              ? "bg-red-50 border-red-300 text-red-900"
+              : "bg-emerald-50 border-emerald-300 text-emerald-900"
+          }`}
+        >
+          {alertMessage}
         </div>
-        <div className="grid grid-cols-3 gap-5">
-          {formField.map((fld, id) => (
-            <FormField
-              control={form.control}
-              key={id}
-              name={fld.name as never}
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>{fld.Label}</FormLabel>
-                  <FormControl>
-                    <Input
-                      className="w-[20vw] font-medium"
-                      type={fld.type}
-                      placeholder={fld.ph}
-                      {...field}
-                    />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-          ))} 
-        </div>
+      )}
 
-        <Button type="submit" className="hover:text-green-500 mt-5 mb-9 max-w-[25vh]">
-          {isSubmitting ? "Submitting..." : "Add Medicine"}
-        </Button>
-      </form>
-    </Form>
+      <Form {...form}>
+        <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
+            {formField.map((fld, id) => (
+              <FormField
+                control={form.control}
+                key={id}
+                name={fld.name as never}
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel className="text-xs font-semibold">
+                      {fld.Label}
+                    </FormLabel>
+                    <FormControl>
+                      <Input
+                        type={fld.type}
+                        step={fld.step}
+                        placeholder={fld.ph}
+                        {...field}
+                      />
+                    </FormControl>
+                    <FormMessage className="text-xs" />
+                  </FormItem>
+                )}
+              />
+            ))}
+          </div>
+
+          <Button type="submit" disabled={isSubmitting}>
+            {isSubmitting ? "Submitting..." : "Add Medicine"}
+          </Button>
+        </form>
+      </Form>
+    </div>
   );
 };
 

@@ -1,20 +1,11 @@
+"use client";
+
 import React, { useCallback, useEffect, useState } from "react";
-
 import { server } from "@/utils/server";
-
-import Table from "@mui/material/Table";
-import TableBody from "@mui/material/TableBody";
-import TableCell from "@mui/material/TableCell";
-import TableContainer from "@mui/material/TableContainer";
-import TableHead from "@mui/material/TableHead";
-import TableRow from "@mui/material/TableRow";
-
 import { VendorMasterType } from "../../../../backend/src/shared/types";
-
 import VendorFilter from "../filters/vendor-filter";
-import useLoading from "@/hooks/loader.hook"; 
+import useLoading from "@/hooks/loader.hook";
 import { TablePagination } from "@mui/material";
-import { ScrollArea } from "../ui/scroll-area";
 
 const VendorDataTable = () => {
   const isLoading = useLoading();
@@ -31,11 +22,11 @@ const VendorDataTable = () => {
   ];
 
   const [vendors, setVendors] = useState<VendorMasterType[]>([]);
-
   const [filteredData, setFilteredData] = useState<VendorMasterType[]>([]);
 
-  const handleFilterData = useCallback((filteredData: VendorMasterType[]) => {
-    setFilteredData(() => [...filteredData]);
+  const handleFilterData = useCallback((next: VendorMasterType[]) => {
+    setFilteredData([...next]);
+    setPage(0);
   }, []);
 
   useEffect(() => {
@@ -44,7 +35,7 @@ const VendorDataTable = () => {
         const response = await server.get(`/vendorRoute/get-vendor`);
         setVendors(response.data);
       } catch (error) {
-        console.log("Error fetching medicines:", error);
+        console.log("Error fetching vendors:", error);
       }
     };
     getLogs();
@@ -53,146 +44,103 @@ const VendorDataTable = () => {
   useEffect(() => {
     setFilteredData(vendors);
   }, [vendors]);
+
   const [page, setPage] = useState<number>(0);
-  const [rowsPerPage, setRowsPerPage] = useState<number>(6);
-
-  const handlePageChange = (e: unknown, newPage: number) => {
-    setPage(newPage);
-  };
-
-  const handleRowsPerPageChange = (
-    event: React.ChangeEvent<HTMLInputElement>
-  ) => {
-    setRowsPerPage(parseInt(event.target.value, 10));
-    setPage(1);
-  };
+  const [rowsPerPage, setRowsPerPage] = useState<number>(8);
 
   return (
-    <ScrollArea className="h-[90vh]">
-      <div className="grid grid-rows-[.2fr_.8fr] min-w-full p-5 gap-2">
-        <div className="grid grid-rows-[.1fr_.9fr] text-[1rem] bg-[#9ba8b3] p-4 rounded-lg">
-          <div>
-            <h2>Filter</h2>
-          </div>
-          <div className="grid grid-cols-[1fr_.1fr] bg-[#9ba8b3] rounded-lg items-center">
-            <VendorFilter
-              vendors={vendors}
-              handleFilterData={handleFilterData}
-            />
-          </div>
-        </div>
-        <div className="p-2 mb-14 min-w-[70%]">
-          {
-            <TableContainer>
-              <Table sx={{ minWidth: 650 }} aria-label="simple table">
-                <TableHead>
-                  <TableRow className="border-2 border-black">
-                    {header.map((head, key) => (
-                      <TableCell className="border-l-2 border-black" key={key}>
-                        <p className="flex justify-center font-bold text-[12px]">
-                          {head}
-                        </p>
-                      </TableCell>
-                    ))}
-                  </TableRow>
-                </TableHead>
-                {isLoading ? (
-                  <p className="ml-5 text-md font-medium mt-2">Loading...</p>
-                ) : filteredData.length > 0 ? (
-                  <TableBody className="border-2 border-black">
-                    {filteredData
-                      .slice(
-                        page * rowsPerPage,
-                        page * rowsPerPage + rowsPerPage
-                      )
-                      .map((ven, key) => (
-                        <TableRow
-                          key={key}
-                          sx={{
-                            "&:last-child td, &:last-child th": {},
-                          }}
-                        >
-                          <TableCell
-                            className="border-2 border-black"
-                            align="center"
-                          >
-                            <p className="text-[12px]">{key + 1}</p>
-                          </TableCell>
-                          <TableCell
-                            className="border-2 border-black"
-                            align="left"
-                          >
-                            <p className="text-[12px]">{ven.vendorMasterId}</p>
-                          </TableCell>
-                          <TableCell
-                            className="border-2 border-black"
-                            align="left"
-                          >
-                            <p className="text-[12px]">{ven.vendor_name}</p>
-                          </TableCell>
-                          <TableCell
-                            className="border-2 border-black "
-                            align="left"
-                          >
-                            <p className=" text-[12px]">{ven.address}</p>
-                          </TableCell>
-                          <TableCell
-                            className="border-2 border-black"
-                            align="left"
-                          >
-                            <p className=" text-[12px]">{ven.phone_no}</p>
-                          </TableCell>
-                          <TableCell
-                            className="border-2 border-black"
-                            align="left"
-                          >
-                            <p className=" text-[12px]">{ven.email}</p>
-                          </TableCell>
-                          <TableCell
-                            className="border-2 border-black"
-                            align="left"
-                          >
-                            <p className=" text-[12px]">{ven.dl_no}</p>
-                          </TableCell>
-                          <TableCell
-                            className="border-2 border-black"
-                            align="left"
-                          >
-                            <p className=" text-[12px]">{ven.gstin}</p>
-                          </TableCell>
-                          <TableCell
-                            className="border-2 border-black"
-                            align="left"
-                          >
-                            {ven.vendor_invoices?.map((inv, key) => (
-                              <p key={key} className=" text-[12px] pb-1">
-                                {inv.invoice_No}
-                              </p>
-                            ))}
-                          </TableCell>
-                        </TableRow>
-                      ))}
-                  </TableBody>
-                ) : (
-                  <div className="text-md font-medium p-5">
-                    No Vendor Found
-                  </div>
-                )}
-              </Table>
-            </TableContainer>
-          }
-          <TablePagination
-            rowsPerPageOptions={[6, 10, 25]}
-            component="div"
-            count={filteredData.length}
-            rowsPerPage={rowsPerPage}
-            page={page}
-            onPageChange={handlePageChange}
-            onRowsPerPageChange={handleRowsPerPageChange}
-          />
-        </div>
+    <div className="space-y-4">
+      <div className="bg-white border border-slate-300 rounded-lg p-4 shadow-sm space-y-3">
+        <h2 className="text-sm font-bold text-[#193b4f]">Filter</h2>
+        <VendorFilter vendors={vendors} handleFilterData={handleFilterData} />
       </div>
-    </ScrollArea>
+
+      <div className="bg-white border border-slate-300 rounded-lg shadow-sm overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse min-w-[820px]">
+            <thead>
+              <tr className="bg-[#405D72] text-[#efefef] text-xs font-semibold">
+                {header.map((head, key) => (
+                  <th key={key} className="py-2.5 px-3 whitespace-nowrap">
+                    {head}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200 text-xs">
+              {isLoading ? (
+                <tr>
+                  <td
+                    colSpan={header.length}
+                    className="py-8 text-center text-slate-500"
+                  >
+                    Loading...
+                  </td>
+                </tr>
+              ) : filteredData.length > 0 ? (
+                filteredData
+                  .slice(page * rowsPerPage, page * rowsPerPage + rowsPerPage)
+                  .map((ven, key) => (
+                    <tr
+                      key={ven.vendorMasterId || key}
+                      className="hover:bg-slate-50"
+                    >
+                      <td className="py-2.5 px-3">
+                        {page * rowsPerPage + key + 1}
+                      </td>
+                      <td className="py-2.5 px-3 font-mono">
+                        {ven.vendorMasterId}
+                      </td>
+                      <td className="py-2.5 px-3 font-semibold text-[#193b4f]">
+                        {ven.vendor_name}
+                      </td>
+                      <td className="py-2.5 px-3">{ven.address}</td>
+                      <td className="py-2.5 px-3">{ven.phone_no}</td>
+                      <td className="py-2.5 px-3">{ven.email || "—"}</td>
+                      <td className="py-2.5 px-3 font-mono">{ven.dl_no}</td>
+                      <td className="py-2.5 px-3 font-mono">{ven.gstin}</td>
+                      <td className="py-2.5 px-3">
+                        <div className="flex flex-wrap gap-1">
+                          {ven.vendor_invoices?.map((inv, idx) => (
+                            <span
+                              key={idx}
+                              className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-300 font-mono text-[11px]"
+                            >
+                              {inv.invoice_No}
+                            </span>
+                          ))}
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+              ) : (
+                <tr>
+                  <td
+                    colSpan={header.length}
+                    className="py-8 text-center text-slate-500"
+                  >
+                    No Vendor Found
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        <TablePagination
+          rowsPerPageOptions={[8, 15, 25]}
+          component="div"
+          count={filteredData.length}
+          rowsPerPage={rowsPerPage}
+          page={page}
+          onPageChange={(_e, newPage) => setPage(newPage)}
+          onRowsPerPageChange={(e) => {
+            setRowsPerPage(parseInt(e.target.value, 10));
+            setPage(0);
+          }}
+        />
+      </div>
+    </div>
   );
 };
 

@@ -1,3 +1,11 @@
 node_modules/
-
 .env
+.next/
+out/
+dist/
+win-unpacked/
+src-tauri/target/
+src-tauri/binaries/*.exe
+src-tauri/binaries/backend-*
+src-tauri/resources/prisma/*.node
+src-tauri/resources/prisma/*.db

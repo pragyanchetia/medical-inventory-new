@@ -1,9 +1,8 @@
- "use client";
+"use client";
 
 import * as z from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
- 
 import {
   Form,
   FormControl,
@@ -18,19 +17,43 @@ import React, { useState } from "react";
 import { server } from "@/utils/server";
 
 const formSchema = z.object({
-  vendorMasterId: z.string({required_error: "This field is required!"}).min(1, { message: "This field is Required!" }),
-  vendor_name: z.string({required_error: "This field is required!"}).min(1, { message: "This field is Required!" }),
-  address: z.string({required_error: "This field is required!"}).min(1, { message: "This field is Required!" }),
-  phone_no: z.coerce.number({required_error: "This field is required!", invalid_type_error: "This field is required!"}).min(1, { message: "This field is Required!"}),
-  dl_no: z.string({required_error: "This field is required!"}).min(1, { message: "This field is Required!" }),
-  gstin: z.string({required_error: "This field is required!"}).min(1, { message: "This field is Required!" }), 
+  vendorMasterId: z
+    .string({ required_error: "This field is required!" })
+    .trim()
+    .min(1, { message: "This field is Required!" }),
+  vendor_name: z
+    .string({ required_error: "This field is required!" })
+    .trim()
+    .min(1, { message: "This field is Required!" }),
+  address: z
+    .string({ required_error: "This field is required!" })
+    .trim()
+    .min(1, { message: "This field is Required!" }),
+  phone_no: z
+    .string({ required_error: "This field is required!" })
+    .trim()
+    .refine(
+      (val) => {
+        const digits = val.replace(/\D/g, "");
+        return digits.length >= 10 && digits.length <= 15;
+      },
+      { message: "Enter a valid 10-15 digit phone number!" }
+    ),
+  dl_no: z
+    .string({ required_error: "This field is required!" })
+    .trim()
+    .min(1, { message: "This field is Required!" }),
+  gstin: z
+    .string({ required_error: "This field is required!" })
+    .trim()
+    .min(1, { message: "This field is Required!" }),
 });
 
 const defaultValues = {
   vendorMasterId: "",
   vendor_name: "",
   address: "",
-  phone_no: parseInt(""),
+  phone_no: "",
   dl_no: "",
   gstin: "",
 };
@@ -38,34 +61,34 @@ const defaultValues = {
 const VendorForm = () => {
   const form = useForm<z.infer<typeof formSchema>>({
     resolver: zodResolver(formSchema),
-    defaultValues
+    defaultValues,
   });
 
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
-  const [alertMessage, setAlertMessage] = useState<string>(""); 
+  const [alertMessage, setAlertMessage] = useState<string>("");
+  const [alertError, setAlertError] = useState<boolean>(false);
 
-  const alertWindow = (message: string) => {
-    setAlertMessage(message); 
-    setTimeout(()=> setAlertMessage(""), 2000);
-  }
+  const alertWindow = (message: string, isError = false) => {
+    setAlertMessage(message);
+    setAlertError(isError);
+    setTimeout(() => setAlertMessage(""), 3000);
+  };
 
   const onSubmit = async (values: z.infer<typeof formSchema>) => {
-    setIsSubmitting(true); 
-    try { 
-      await server.post(
-        `/vendorRoute/add-vendor`,
-        values
-      ).then((res)=> {
-          alertWindow(res.data.message || "Error Creating Vendor");
-          if (res.status === 201) {
-            form.reset(defaultValues);
-          }
-      });
- 
-    } catch (error: any) {   
-      alertWindow(error.response?.data?.message);
+    setIsSubmitting(true);
+    try {
+      const res = await server.post(`/vendorRoute/add-vendor`, values);
+      alertWindow(res.data?.message || "Vendor added successfully!", false);
+      if (res.status === 201) {
+        form.reset(defaultValues);
+      }
+    } catch (error: any) {
+      alertWindow(
+        error?.response?.data?.message || "Failed to add wholesaler",
+        true
+      );
     } finally {
-      setIsSubmitting(false);  
+      setIsSubmitting(false);
     }
   };
 
@@ -73,66 +96,88 @@ const VendorForm = () => {
     {
       name: "vendorMasterId",
       type: "text",
-      Label: "Enter wholsaler Id",
+      Label: "Wholesaler Id",
       ph: "Enter wholesaler Id",
     },
     {
       name: "vendor_name",
       type: "text",
-      Label: "wholesaler Name",
+      Label: "Wholesaler Name",
       ph: "Enter wholesaler Name",
     },
-    { name: "address", type: "text", Label: "Address", ph: "Enter wholesaler Address" },
+    {
+      name: "address",
+      type: "text",
+      Label: "Address",
+      ph: "Enter wholesaler Address",
+    },
     {
       name: "phone_no",
-      type: "number",
+      type: "tel",
       Label: "Phone Number",
-      ph: "Enter wholesaler Phone Number",
+      ph: "Enter 10-digit Phone Number",
     },
-    { name: "dl_no", type: "text", Label: "D.L.No.", ph: "Enter wholesaler D.L.No." },
-    { name: "gstin", type: "text", Label: "GSTIN", ph: "Enter wholesaler GSTIN" },
+    {
+      name: "dl_no",
+      type: "text",
+      Label: "D.L. No.",
+      ph: "Enter wholesaler D.L. No.",
+    },
+    {
+      name: "gstin",
+      type: "text",
+      Label: "GSTIN",
+      ph: "Enter wholesaler GSTIN",
+    },
   ];
 
   return (
-    <Form {...form}>
-      <form
-        onSubmit={form.handleSubmit(onSubmit)}
-        className="flex flex-col justify-start items-start ml-7 mt-4"
-      >
-        <div className="text-xl mb-3 text-red-500 font-semibold">
-          <h3>{alertMessage}</h3>
-        </div>
-        <div className="grid grid-cols-2 gap-y-4 gap-x-9">
-          {formField.map((fld, id) => (
-            <FormField
-              control={form.control}
-              key={id}
-              name={fld.name as never}
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>{fld.Label}</FormLabel>
-                  <FormControl>
-                    <Input 
-                      className="w-[20vw] font-medium" 
-                      type={fld.type} 
-                      placeholder={fld.ph}
-                      {...field} 
-                    />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-          ))}
-        </div>
-        <Button
-          type="submit"
-          className="my-9 hover:text-green-500 max-w-[25vh]"
+    <div className="bg-white border border-slate-300 rounded-lg p-6 shadow-sm space-y-4">
+      {alertMessage && (
+        <div
+          className={`px-3.5 py-2 rounded border text-xs font-semibold ${
+            alertError
+              ? "bg-red-50 border-red-300 text-red-900"
+              : "bg-emerald-50 border-emerald-300 text-emerald-900"
+          }`}
         >
-          {isSubmitting ? "Submitting..." : "Add Vendor"}
-        </Button>
-      </form>
-    </Form>
+          {alertMessage}
+        </div>
+      )}
+
+      <Form {...form}>
+        <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {formField.map((fld, id) => (
+              <FormField
+                control={form.control}
+                key={id}
+                name={fld.name as never}
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel className="text-xs font-semibold">
+                      {fld.Label}
+                    </FormLabel>
+                    <FormControl>
+                      <Input
+                        type={fld.type}
+                        placeholder={fld.ph}
+                        {...field}
+                      />
+                    </FormControl>
+                    <FormMessage className="text-xs" />
+                  </FormItem>
+                )}
+              />
+            ))}
+          </div>
+
+          <Button type="submit" disabled={isSubmitting}>
+            {isSubmitting ? "Submitting..." : "Add Vendor"}
+          </Button>
+        </form>
+      </Form>
+    </div>
   );
 };
 

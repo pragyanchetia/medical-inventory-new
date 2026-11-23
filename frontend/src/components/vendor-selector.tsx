@@ -1,6 +1,6 @@
 "use client";
-import React, { useEffect, useState } from "react";
 
+import React, { useEffect, useState } from "react";
 import {
   FormControl,
   FormField,
@@ -9,77 +9,73 @@ import {
   FormMessage,
 } from "@/components/ui/form";
 import { Input } from "./ui/input";
- 
 import { UseFormReturn } from "react-hook-form";
-import VendorList from "./select-vendor"; 
+import VendorList from "./select-vendor";
 
 export interface selectedVendorArgsProps {
   vendorId: string;
   vendor_name: string;
   address: string;
-  phone_no: number;
+  phone_no: string;
   dl_no: string;
   gstin: string;
 }
-
 
 interface GetVendorProp {
   handleVendor: (
     vendorId: string | undefined,
     vendorName: string | undefined,
     vendorAdd: string | undefined,
-    vendorPh: number | undefined,
+    vendorPh: string | undefined,
     vendorDlno: string | undefined,
     vendorGstin: string | undefined
   ) => void;
   form: UseFormReturn<{
-    invoiceNo: string, 
-    invoiceDate: string
-  }>
+    invoiceNo: string;
+    invoiceDate: string;
+  }>;
 }
 
-const VendorSelector: React.FC<GetVendorProp> = ({
-  handleVendor,
-  form
-}) => { 
-  const [selectedVendor, setSelectedVendor] = useState<selectedVendorArgsProps>();
+const VendorSelector: React.FC<GetVendorProp> = ({ handleVendor, form }) => {
+  const [selectedVendor, setSelectedVendor] =
+    useState<selectedVendorArgsProps>();
 
   const formField = [
     {
       name: "vendorId",
       Label: "Wholesaler Id",
-      ph: "Enter wholesaler id",
-      value: selectedVendor?.vendorId,
+      ph: "Wholesaler id",
+      value: selectedVendor?.vendorId || "",
     },
     {
       name: "vendorName",
       Label: "Wholesaler Name",
-      ph: "Enter wholesaler name",
-      value: selectedVendor?.vendor_name,
+      ph: "Wholesaler name",
+      value: selectedVendor?.vendor_name || "",
     },
     {
       name: "address",
       Label: "Address",
-      ph: "Enter wholesaler address",
-      value: selectedVendor?.address,
+      ph: "Wholesaler address",
+      value: selectedVendor?.address || "",
     },
     {
       name: "phone_no",
       Label: "Phone Number",
-      ph: "Enter wholesaler phone no",
-      value: selectedVendor?.phone_no,
+      ph: "Phone no",
+      value: selectedVendor?.phone_no || "",
     },
     {
       name: "dlno",
       Label: "D.L. No.",
-      ph: "Enter D.L. No.",
-      value: selectedVendor?.dl_no,
+      ph: "D.L. No.",
+      value: selectedVendor?.dl_no || "",
     },
     {
       name: "gstin",
       Label: "GSTIN",
-      ph: "Enter GSTIN",
-      value: selectedVendor?.gstin,
+      ph: "GSTIN",
+      value: selectedVendor?.gstin || "",
     },
     {
       name: "invoiceNo",
@@ -91,11 +87,10 @@ const VendorSelector: React.FC<GetVendorProp> = ({
       name: "invoiceDate",
       Label: "Entry Date",
       ph: "Enter Date of Entry",
-      type: "date", 
+      type: "date",
     },
   ];
 
-  //put the selected vendor details to fields:
   const getThatVendor = ({
     vendorId,
     vendor_name,
@@ -115,17 +110,26 @@ const VendorSelector: React.FC<GetVendorProp> = ({
   };
 
   useEffect(() => {
-    handleVendor(selectedVendor?.vendorId, selectedVendor?.vendor_name, selectedVendor?.address, selectedVendor?.phone_no, selectedVendor?.dl_no, selectedVendor?.gstin);
+    handleVendor(
+      selectedVendor?.vendorId,
+      selectedVendor?.vendor_name,
+      selectedVendor?.address,
+      selectedVendor?.phone_no,
+      selectedVendor?.dl_no,
+      selectedVendor?.gstin
+    );
   }, [selectedVendor, handleVendor]);
 
-  
   return (
-    <div className="text-lg flex flex-col max-w-[60vw] ml-7">
-      <h2 className="font-semibold text-[1.2rem] m-5 ml-0">Wholesaler Details</h2>
+    <div className="bg-white border border-slate-300 rounded-lg p-5 shadow-sm space-y-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200">
+        <h2 className="font-semibold text-base text-[#193b4f]">
+          Wholesaler Details
+        </h2>
+        <VendorList getThatVendor={getThatVendor} />
+      </div>
 
-      <VendorList getThatVendor={getThatVendor} />
-
-      <div className="grid grid-cols-3 max-w-[50vw] gap-5 text-sm my-5">
+      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4 text-sm">
         {formField.map((fld, id) => (
           <FormField
             control={form.control}
@@ -133,26 +137,26 @@ const VendorSelector: React.FC<GetVendorProp> = ({
             name={fld.name as never}
             render={({ field }) => (
               <FormItem>
-                <FormLabel className="text-md">{fld.Label}</FormLabel>
+                <FormLabel className="text-xs font-semibold">
+                  {fld.Label}
+                </FormLabel>
                 <FormControl>
                   {fld.name === "invoiceDate" || fld.name === "invoiceNo" ? (
                     <Input
                       placeholder={fld.ph}
-                      {...field} 
+                      {...field}
                       type={fld.type}
-                      value={fld.value}
                     />
                   ) : (
                     <Input
                       placeholder={fld.ph}
-                      {...field}
                       value={fld.value}
-                      type={fld.type}
+                      readOnly
                       disabled
                     />
                   )}
                 </FormControl>
-                <FormMessage />
+                <FormMessage className="text-xs" />
               </FormItem>
             )}
           />

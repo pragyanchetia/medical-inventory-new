@@ -1,7 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
-import { Label } from "../ui/label";
+import React, { useEffect, useState } from "react";
 import { Input } from "../ui/input";
 import { VendorMasterType } from "../../../../backend/src/shared/types";
 
@@ -15,97 +14,85 @@ interface searchProps {
   vendors: VendorMasterType[];
   handleFilterData: (filteredData: VendorMasterType[]) => void;
 }
+
 const VendorFilter = ({ vendors, handleFilterData }: searchProps) => {
-  const [tempFilter, setTempFilter] = useState<VendorMasterType[]>([]);
-
-  const handleData = useMemo(
-    () => handleFilterData(tempFilter),
-    [tempFilter, handleFilterData]
-  );
-
   const [searchParams, setSearchParams] = useState<searchTypes>({
     vendorId: "",
-    vendorName: "", 
+    vendorName: "",
     orderId: "",
   });
-  const handleSearchParams = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setSearchParams((prev) => {
-      const updatedParams = {
-        ...prev,
-        [e.target.name]: e.target.value,
-      };
 
-      e.target.name === "vendorId" && updatedParams?.vendorId
-        ? setTempFilter(
-            vendors.filter((vendor) =>
-                vendor.vendorMasterId
-                ?.toLowerCase()
-                .includes(updatedParams?.vendorId.toLowerCase())
-            )
-          )
-        : e.target.name === "vendorName" && updatedParams?.vendorName
-        ? setTempFilter(
-            vendors.filter((vendor) =>
-                vendor.vendor_name
-                ?.toLowerCase()
-                .includes(updatedParams?.vendorName.toLowerCase())
-            )
-          )
-        : e.target.name === "orderId" && updatedParams?.orderId
-        ? setTempFilter(
-            vendors.filter((vendor) =>
-                vendor.vendor_invoices?.some((inv) =>
-                  updatedParams?.orderId ? inv.invoice_No?.toLowerCase().includes(updatedParams?.orderId.toLowerCase()) : false
-                )
-            ))
-        : setTempFilter(vendors);
-
-      return updatedParams;
+  useEffect(() => {
+    const filtered = vendors.filter((vendor) => {
+      const matchId =
+        !searchParams.vendorId ||
+        vendor.vendorMasterId
+          ?.toLowerCase()
+          .includes(searchParams.vendorId.toLowerCase());
+      const matchName =
+        !searchParams.vendorName ||
+        vendor.vendor_name
+          ?.toLowerCase()
+          .includes(searchParams.vendorName.toLowerCase());
+      const matchOrder =
+        !searchParams.orderId ||
+        vendor.vendor_invoices?.some((inv) =>
+          inv.invoice_No
+            ?.toLowerCase()
+            .includes(searchParams.orderId.toLowerCase())
+        );
+      return matchId && matchName && matchOrder;
     });
-  };
+    handleFilterData(filtered);
+  }, [vendors, searchParams, handleFilterData]);
 
-  handleData;
+  const handleSearchParams = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const { name, value } = e.target;
+    setSearchParams((prev) => ({ ...prev, [name]: value }));
+  };
 
   const filtersInput = [
     {
       name: "vendorId",
       label: "Wholesaler ID",
       type: "text",
-      ph: "Enter Wholesaler Id",
+      ph: "Search wholesaler ID...",
       value: searchParams.vendorId,
     },
     {
       name: "vendorName",
       label: "Wholesaler Name",
       type: "text",
-      ph: "Enter Wholesaler Name",
+      ph: "Search distributor name...",
       value: searchParams.vendorName,
     },
     {
       name: "orderId",
-      label: "Order Id",
+      label: "Invoice / Order No",
       type: "text",
-      ph: "Enter Order Id",
+      ph: "Search order invoice no...",
       value: searchParams.orderId,
     },
   ];
 
   return (
-    <div className="flex flex-row min-w-full justify-start gap-2">
-    {filtersInput.map((ip, key) => (
-      <div className="sm:w-[25vw] md:w-[16vw]" key={key}>
-        <Label>{ip.label}</Label>
-        <Input
-          type={ip.type}
-          placeholder={ip.ph}
-          name={ip.name}
-          value={ip.value}
-          onChange={(e) => handleSearchParams(e)}
-          className="rounded-sm w-[95%] max-h-[30px] focus-visible:ring-0 mt-1"
-        />
-      </div>
-    ))}
-  </div>
+    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 w-full">
+      {filtersInput.map((ip, key) => (
+        <div key={key} className="space-y-1">
+          <label className="text-[11px] font-semibold text-[#5E747D]">
+            {ip.label}
+          </label>
+          <Input
+            type={ip.type}
+            placeholder={ip.ph}
+            name={ip.name}
+            value={ip.value}
+            onChange={handleSearchParams}
+            className="h-9 text-xs"
+          />
+        </div>
+      ))}
+    </div>
   );
 };
 

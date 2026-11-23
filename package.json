@@ -1,7 +1,7 @@
 {
   "name": "medical-inventory",
   "version": "1.0.0",
-  "description": "",
+  "description": "Medical Store Retail & Inventory Management Desktop Suite (Tauri v2 + Node Sidecar)",
   "homepage": "https://github.com/Xiriuaex/medical-inventory#readme",
   "bugs": {
     "url": "https://github.com/Xiriuaex/medical-inventory/issues"
@@ -11,10 +11,19 @@
     "url": "git+https://github.com/Xiriuaex/medical-inventory.git"
   },
   "license": "ISC",
-  "author": "",
   "type": "commonjs",
-  "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "tauri": "tauri",
+    "icons:prepare": "node scripts/extract-icons.mjs",
+    "sidecar:build": "node scripts/build-sidecar.mjs",
+    "frontend:export": "node scripts/export-frontend.mjs",
+    "desktop:prepare": "node scripts/build-desktop-assets.mjs",
+    "desktop:dev": "node scripts/build-sidecar.mjs && tauri dev",
+    "desktop:build": "tauri build"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.2.0",
+    "esbuild": "^0.24.2",
+    "postject": "^1.0.0-alpha.6"
   }
 }

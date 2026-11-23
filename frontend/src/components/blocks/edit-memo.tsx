@@ -4,7 +4,6 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import * as z from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
-
 import {
   Form,
   FormControl,
@@ -13,11 +12,9 @@ import {
   FormLabel,
   FormMessage,
 } from "@/components/ui/form";
-
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { TotalsProps } from "./create-invoice";
-
 import ReactToPrint from "react-to-print";
 import CustomerReceipt from "../reciepts/customer-receipt";
 import { server } from "@/utils/server";
@@ -26,7 +23,6 @@ import {
   memoEditInput,
 } from "../../../../backend/src/shared/types";
 import InvoiceBillingForm from "../forms/invoice-form";
-import { ScrollArea } from "../ui/scroll-area";
 import { memoDetailsTypes } from "./add-new-memo";
 
 const formSchema = z.object({});
@@ -38,35 +34,71 @@ interface handleEditProps {
 
 const EditMemo = ({ openEdit, memoId }: handleEditProps) => {
   const [memoInputs, setMemoInputs] = useState<memoEditInput>();
-  const [medicines, setMedicines] = useState<GetMedicines[] | undefined>([]);
+  const [medicines, setMedicines] = useState<GetMedicines[]>([]);
   const [memoDetails, setMemoDetails] = useState<memoDetailsTypes>({
     patient_name: "",
     doctor_name: "",
-    contact: null,
+    contact: "",
     diagnostics: "",
     address: "",
     transaction_id: "",
   });
 
-  //get edited memo Details:
+  const [totals, setTotals] = useState<TotalsProps>({
+    grandTotal: 0,
+    totalDiscount: 0,
+    totalGst: 0,
+    grossPrice: 0,
+    total_quantity: 0,
+  });
+
   useEffect(() => {
     const getEditMemo = async () => {
       try {
-        await server
-          .get(`/memoRoute/get-edited-memo?memoId=${memoId}`)
-          .then((res) => {
-            if (res.data?.message) {
-              alert(res.data.message); // Display the message
-              openEdit(false); // Then close the edit modal
-            } else {
-              setMemoInputs(res.data); // If no message, update the inputs
-            }
-          });
-      } catch (error: any) {
-        if (error) {
-          console.log(error);
-          alert(error.response?.data?.message);
+        const res = await server.get(
+          `/memoRoute/get-edited-memo?memoId=${encodeURIComponent(memoId)}`
+        );
+        if (res.data?.message) {
+          alert(res.data.message);
+          openEdit(false);
+          return;
         }
+        const fetched = res.data;
+        setMemoInputs(fetched);
+        setTotals({
+          grandTotal: Number(fetched?.grand_total || 0),
+          totalDiscount: Number(fetched?.total_discount || 0),
+          totalGst: Number(fetched?.total_gst || 0),
+          grossPrice: Number(fetched?.gross_amount || 0),
+          total_quantity: Number(fetched?.total_quantity || 0),
+        });
+        const initialMeds: GetMedicines[] = (fetched?.memo_prices || []).map(
+          (src: any) => ({
+            batchNo: src.batchNo,
+            expiry: src.expiry,
+            quantity: src.quantity,
+            availableStock: src.availableStock,
+            mrp: src.mrp,
+            rate: src.rate,
+            discount: src.discount,
+            gst: src.gst,
+            total_amount: src.total_price,
+            total_updated_amount: src.total_price,
+            batchToMedicine: {
+              medicine_name: src.medicine_name,
+              pack: src.pack,
+              hsnCode: src.hsnCode,
+              mfgBy: src.mfgBy,
+            },
+          })
+        );
+        setMedicines(initialMeds);
+      } catch (error: any) {
+        console.log(error);
+        alert(
+          error?.response?.data?.message || "Failed to load memo for editing."
+        );
+        openEdit(false);
       }
     };
 
@@ -74,148 +106,138 @@ const EditMemo = ({ openEdit, memoId }: handleEditProps) => {
   }, [memoId, openEdit]);
 
   const handlePatientChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const { name, value } = e.target;
     setMemoInputs((prev) => ({
       ...prev,
-      [e.target.name]:
-        e.target.name === "contact" ? e.target.valueAsNumber : e.target.value,
+      [name]: value,
     }));
   };
 
-  useEffect(() => {
-    const handleSetMedicines = () => {
-      const newTargetArray = memoInputs?.memo_prices?.map((src) => ({
-        batchNo: src.batchNo,
-        expiry: src.expiry,
-        quantity: src.quantity,
-        mrp: src.mrp,
-        rate: src.rate,
-        discount: src.discount,
-        gst: src.gst,
-        medicine_name: src.medicine_name,
-        total_amount: src.total_price,
-        total_updated_amount: src.total_price,
-        batchToMedicine: {
-          medicine_name: src.medicine_name,
-          pack: src.pack,
-          hsnCode: src.hsnCode,
-          mfgBy: src.mfgBy,
-        },
-      }));
-
-      setMedicines(newTargetArray);
-    };
-
-    handleSetMedicines();
-  }, [memoInputs?.memo_prices, memoInputs]);
-
-  //all the totals:
-  const [totals, setTotals] = useState<TotalsProps>({
-    grandTotal: memoInputs?.grand_total as number,
-    totalDiscount: memoInputs?.total_discount as number,
-    totalGst: memoInputs?.total_gst as number,
-    grossPrice: memoInputs?.gross_amount as number,
-    total_quantity: memoInputs?.total_quantity as number,
-  });
-
   const handleTotals = useCallback(
-    (gross: number, gt: number, td: number, gst: number) => {
+    (gross: number, gt: number, td: number, gst: number, tq?: number) => {
       setTotals((prev) => ({
         ...prev,
         grossPrice: gross,
         grandTotal: gt,
         totalDiscount: td,
         totalGst: gst,
+        total_quantity: tq ?? prev.total_quantity,
       }));
     },
-    [setTotals]
+    []
   );
 
   const componentRef = useRef<HTMLDivElement>(null);
   const reactToPrintRef = useRef<any>(null);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
-
   const [alertMessage, setAlertMessage] = useState<string>("");
 
   const alertWindow = (message: string) => {
     setAlertMessage(message);
-    setTimeout(() => setAlertMessage(""), 2400);
+    setTimeout(() => setAlertMessage(""), 3000);
   };
 
   const onSubmit = async (
-    values: z.infer<typeof formSchema>,
-    medicines: GetMedicines[] | undefined,
-    totals: TotalsProps
+    _values: z.infer<typeof formSchema>,
+    currentMedicines: GetMedicines[],
+    currentTotals: TotalsProps
   ) => {
-    setIsSubmitting(true);
+    const patientName = String(memoInputs?.patient_name || "").trim();
+    const doctorName = String(memoInputs?.doctor_name || "").trim();
+    const contact = String(memoInputs?.contact ?? "").trim();
+
+    if (!patientName || !doctorName || !contact) {
+      alertWindow("Patient Name, Doctor Name, and Phone No are required!");
+      return;
+    }
+
+    if (!currentMedicines || currentMedicines.length === 0) {
+      alertWindow("Select Medicines!");
+      return;
+    }
+
+    for (const med of currentMedicines) {
+      if (!Number.isInteger(med.quantity) || med.quantity <= 0) {
+        alertWindow(
+          `Enter a valid positive quantity for ${
+            med.batchToMedicine?.medicine_name || med.batchNo
+          }!`
+        );
+        return;
+      }
+      if (med.availableStock !== undefined && med.quantity > med.availableStock) {
+        alertWindow(
+          `Insufficient stock for ${
+            med.batchToMedicine?.medicine_name || med.batchNo
+          } (max ${med.availableStock})!`
+        );
+        return;
+      }
+    }
+
+    if (!Number.isFinite(currentTotals.grandTotal)) {
+      alertWindow("Select medicine quantity!");
+      return;
+    }
+
     const data = {
-      ...values,
       memoNo: memoId,
-      patient_name: memoInputs?.patient_name,
-      doctor_name: memoInputs?.doctor_name,
-      contact: memoInputs?.contact,
-      diagnostics: memoInputs?.diagnostics,
-      address: memoInputs?.address,
-      transaction_id: memoInputs?.transaction_id,
-      gross_amount: totals.grossPrice,
-      total_discount: totals.totalDiscount,
-      total_gst: totals.totalGst,
-      grand_total: totals.grandTotal,
-      total_quantity: totals.total_quantity, //total quantity should be changed
-      memo_prices: medicines?.map((med) => ({
-        memoNo: memoInputs?.memoNo,
-        rate: med.rate,
+      memoDate: memoInputs?.memoDate,
+      patient_name: patientName,
+      doctor_name: doctorName,
+      contact,
+      diagnostics: String(memoInputs?.diagnostics || "").trim(),
+      address: String(memoInputs?.address || "").trim(),
+      transaction_id: String(memoInputs?.transaction_id || "").trim(),
+      gross_amount: currentTotals.grossPrice,
+      total_discount: currentTotals.totalDiscount,
+      total_gst: currentTotals.totalGst,
+      grand_total: currentTotals.grandTotal,
+      total_quantity: currentTotals.total_quantity,
+      memo_prices: currentMedicines.map((med) => ({
+        memoNo: memoId,
+        medicine_name: med.batchToMedicine?.medicine_name,
         batchNo: med.batchNo,
         quantity: med.quantity,
-        total_quantity: med.quantity,
-        total_price: med.total_updated_amount,
+        mrp: med.mrp,
+        rate: med.rate,
+        gst: med.gst,
+        discount: med.discount,
+        expiry: med.expiry,
+        pack: med.batchToMedicine?.pack,
+        hsnCode: med.batchToMedicine?.hsnCode
+          ? String(med.batchToMedicine.hsnCode)
+          : undefined,
+        mfgBy: med.batchToMedicine?.mfgBy,
+        total_price: Number.isFinite(med.total_updated_amount)
+          ? med.total_updated_amount
+          : Math.round(med.quantity * med.mrp * 100) / 100,
       })),
     };
+
+    setIsSubmitting(true);
     try {
-      setMemoDetails((prev) => ({
-        ...prev,
-        patient_name: memoInputs?.patient_name as string,
-        doctor_name: memoInputs?.doctor_name as string,
-        contact: memoInputs?.contact as number,
-        diagnostics: memoInputs?.diagnostics as string,
-        address: memoInputs?.address as string,
-        transaction_id: memoInputs?.transaction_id as string,
-      }));
+      setMemoDetails({
+        patient_name: patientName,
+        doctor_name: doctorName,
+        contact,
+        diagnostics: String(memoInputs?.diagnostics || ""),
+        address: String(memoInputs?.address || ""),
+        transaction_id: String(memoInputs?.transaction_id || ""),
+      });
 
-      let isValid = true;
+      const res = await server.put(`/memoRoute/set-memo`, data);
+      alertWindow(res.data?.message || "Memo Updated Successfully!");
 
-      if (medicines?.length === 0) {
-        isValid = false;
-        alertWindow("Select Medicines!");
-        return;
-      }
-
-      if (isNaN(data.grand_total)) {
-        isValid = false;
-        alertWindow("select medicine quantity!");
-        return;
-      }
-
-      if (isValid) {
-        setTimeout(() => {
-          if (reactToPrintRef.current) {
-            reactToPrintRef.current.handlePrint();
-          }
-        }, 0);
-      }
-
-      await server
-        .put(`/memoRoute/set-memo`, data)
-        .then((res) => {
-          alertWindow(res.data.message || "Error Updating Memo");
-        })
-        .finally(() => {
-          openEdit(false);
-        });
+      setTimeout(() => {
+        if (reactToPrintRef.current) {
+          reactToPrintRef.current.handlePrint();
+        }
+        openEdit(false);
+      }, 100);
     } catch (error: any) {
-      if (error) {
-        console.log(error);
-        alert(error.response?.data?.message);
-      }
+      console.log(error);
+      alertWindow(error?.response?.data?.message || "Failed to update memo.");
     } finally {
       setIsSubmitting(false);
     }
@@ -229,8 +251,8 @@ const EditMemo = ({ openEdit, memoId }: handleEditProps) => {
     {
       name: "memo_no",
       type: "text",
-      Label: "Memo",
-      ph: "Enter Memo name",
+      Label: "Memo No",
+      ph: "Memo No",
       value: memoId,
     },
     {
@@ -238,95 +260,115 @@ const EditMemo = ({ openEdit, memoId }: handleEditProps) => {
       type: "text",
       Label: "Patient Name",
       ph: "Enter Patient name",
-      value: memoInputs?.patient_name,
+      value: memoInputs?.patient_name || "",
     },
     {
       name: "doctor_name",
       type: "text",
       Label: "Doctor Name",
       ph: "Enter Doctor name",
-      value: memoInputs?.doctor_name,
+      value: memoInputs?.doctor_name || "",
     },
     {
       name: "contact",
-      type: "number",
+      type: "tel",
       Label: "Phone No",
       ph: "Enter Phone Number",
-      value: memoInputs?.contact,
+      value: memoInputs?.contact ?? "",
     },
     {
       name: "diagnostics",
       type: "text",
       Label: "Diagnostics",
       ph: "Enter Diagnostics",
-      value: memoInputs?.diagnostics,
+      value: memoInputs?.diagnostics || "",
     },
     {
       name: "address",
       type: "text",
       Label: "Address",
-      ph: "Enter Addresss",
-      value: memoInputs?.address,
+      ph: "Enter Address",
+      value: memoInputs?.address || "",
     },
     {
       name: "transaction_id",
       type: "text",
       Label: "Transaction Id",
       ph: "Enter Transaction Id",
-      value: memoInputs?.transaction_id,
+      value: memoInputs?.transaction_id || "",
     },
   ];
 
   const handleSelectedMedicines = (selectedMedicines: GetMedicines[]) => {
-    setMedicines((prev = []) => {
-      const updatedMedicines = prev.filter((medicine) =>
-        selectedMedicines.some(
-          (newMedicine) => newMedicine.batchNo === medicine.batchNo
-        )
-      );
-
-      // Find new selections that are not already in the previous state
-      const newSelected = selectedMedicines.filter((newMedicine) => {
-        return !prev.some(
-          (medicine) => medicine.batchNo === newMedicine.batchNo
-        );
+    setMedicines((prev) => {
+      const prevByBatch = new Map(prev.map((m) => [m.batchNo, m]));
+      return selectedMedicines.map((med) => {
+        const existing = prevByBatch.get(med.batchNo);
+        if (existing) return existing;
+        const available = med.quantity;
+        const initialQty = available > 0 ? 1 : 0;
+        return {
+          ...med,
+          availableStock: available,
+          quantity: initialQty,
+          total_updated_amount: Math.round(initialQty * med.mrp * 100) / 100,
+        };
       });
-
-      return [...updatedMedicines, ...newSelected];
     });
   };
+
   const handleSelectedMedicineQuantity = (
     batchNo: string,
     quantity: number
   ) => {
     setMedicines((prev) =>
-      prev?.map((med) =>
-        med.batchNo === batchNo
-          ? {
-              ...med,
-              quantity: quantity,
-              total_updated_amount: quantity * (med.rate as number),
-            }
-          : med
-      )
+      prev.map((med) => {
+        if (med.batchNo !== batchNo) return med;
+        const clamped =
+          med.availableStock !== undefined
+            ? Math.min(quantity, med.availableStock)
+            : quantity;
+        return {
+          ...med,
+          quantity: clamped,
+          total_updated_amount: Math.round(clamped * med.mrp * 100) / 100,
+        };
+      })
     );
   };
 
   return (
-    <ScrollArea className="h-[90vh]">
-      <div className="min-h-screen p-5 pt-7">
-        <Button type="button" onClick={() => openEdit(false)}>
-          Back
-        </Button>
-        <h1 className="text-[1.4rem] font-md mb-7">Customer Receipt:</h1>
-        <Form {...form}>
-          <form
-            onSubmit={form.handleSubmit((values) =>
-              onSubmit(values, medicines, totals)
-            )}
-            className="flex flex-col gap-8"
+    <div className="p-5 space-y-4">
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-3">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => openEdit(false)}
           >
-            <div className="grid grid-cols-3 max-w-[70vw] gap-5 text-sm my-5">
+            Back
+          </Button>
+          <h1 className="text-lg font-bold text-[#193b4f]">
+            Edit Customer Receipt
+          </h1>
+        </div>
+        {alertMessage && (
+          <span className="px-3 py-1 rounded bg-amber-100 border border-amber-300 text-xs font-semibold text-amber-900">
+            {alertMessage}
+          </span>
+        )}
+      </div>
+
+      <Form {...form}>
+        <form
+          onSubmit={form.handleSubmit((values) =>
+            onSubmit(values, medicines, totals)
+          )}
+          className="space-y-4"
+        >
+          <div className="bg-white border border-slate-300 rounded-lg p-5 shadow-sm">
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4 text-sm">
               {formField.map((fld: any, id) => (
                 <FormField
                   control={form.control}
@@ -334,19 +376,20 @@ const EditMemo = ({ openEdit, memoId }: handleEditProps) => {
                   name={fld.name as never}
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>{fld.Label}</FormLabel>
+                      <FormLabel className="text-xs font-semibold">
+                        {fld.Label}
+                      </FormLabel>
                       <FormControl>
                         {fld.name === "memo_no" ? (
                           <Input
-                            className="w-[20vw] font-medium opacity-65"
                             type={fld.type}
                             value={memoId}
                             placeholder={fld.ph}
+                            readOnly
                             disabled
                           />
                         ) : (
                           <Input
-                            className="w-[20vw] font-medium opacity-65"
                             type={fld.type}
                             placeholder={fld.ph}
                             {...field}
@@ -355,51 +398,46 @@ const EditMemo = ({ openEdit, memoId }: handleEditProps) => {
                           />
                         )}
                       </FormControl>
-                      <FormMessage />
+                      <FormMessage className="text-xs" />
                     </FormItem>
                   )}
                 />
               ))}
             </div>
-            <InvoiceBillingForm
-              stockOnly={true}
-              selectedMedicines={medicines as GetMedicines[]}
-              handleSelectedMedicineQuantity={handleSelectedMedicineQuantity}
-              handleSelectedMedicines={handleSelectedMedicines}
-              totals={totals}
-              handleTotals={handleTotals}
-            />
-            <div className="flex flex-row justify-end items-center gap-2 -mt-14 mr-6">
-              <div className="text-xl mb-3 text-red-500 font-semibold">
-                <h3>{alertMessage}</h3>
-              </div>
-              <Button
-                type="submit"
-                className="hover:text-green-500 m-auto max-w-36"
-              >
-                {isSubmitting ? "Submitting..." : "Print Memo"}
-              </Button>
-              <ReactToPrint
-                ref={reactToPrintRef}
-                content={() => componentRef.current}
-                onAfterPrint={() => window.location.reload()}
-                documentTitle="Memo"
-                pageStyle="print"
-              />
-            </div>
-          </form>
-        </Form>
+          </div>
 
-        <div ref={componentRef} className="hidden print:block">
-          <CustomerReceipt
-            medicines={medicines as GetMedicines[]}
+          <InvoiceBillingForm
+            stockOnly={true}
+            selectedMedicines={medicines}
+            handleSelectedMedicineQuantity={handleSelectedMedicineQuantity}
+            handleSelectedMedicines={handleSelectedMedicines}
             totals={totals}
-            memoDetails={memoDetails}
-            memoNo={memoId}
+            handleTotals={handleTotals}
           />
-        </div>
+
+          <div className="flex justify-end">
+            <Button type="submit" disabled={isSubmitting}>
+              {isSubmitting ? "Submitting..." : "Update & Print Memo"}
+            </Button>
+            <ReactToPrint
+              ref={reactToPrintRef}
+              content={() => componentRef.current}
+              documentTitle={`memo_${memoId}`}
+              pageStyle="print"
+            />
+          </div>
+        </form>
+      </Form>
+
+      <div ref={componentRef} className="hidden print:block">
+        <CustomerReceipt
+          medicines={medicines}
+          totals={totals}
+          memoDetails={memoDetails}
+          memoNo={memoId}
+        />
       </div>
-    </ScrollArea>
+    </div>
   );
 };
 

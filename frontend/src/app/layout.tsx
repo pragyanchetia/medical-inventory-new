@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
 import "./globals.css";
-import { cn } from "@/lib/utils";   
+import { cn } from "@/lib/utils";
+import { AuthProvider } from "@/hooks/auth-context";
+import "react-toastify/dist/ReactToastify.css";
 
-import 'react-toastify/dist/ReactToastify.css';
 export const metadata: Metadata = {
-  title: "KUSUM MEDICAL STORE RMS",
-  description: "This is Pharmacy Inventory Management System App",
+  title: "Medical Store RMS",
+  description: "Pharmacy Inventory Management System App",
 };
 
 export default function RootLayout({
@@ -15,8 +16,10 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body className={cn('bg-slate-300 text-[#193b4f]')}>
-        <main>{children}</main>
+      <body className={cn("bg-slate-200 text-[#193b4f] min-h-screen")}>
+        <AuthProvider>
+          <main>{children}</main>
+        </AuthProvider>
       </body>
     </html>
   );

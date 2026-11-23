@@ -47,6 +47,7 @@ export type GetMedicines = {
   expiry: string;
   memoNo?: string;
   quantity: number;
+  availableStock?: number;
   location?: string;
   mrp: number;
   rate: number;
@@ -83,7 +84,7 @@ export type VendorMasterType = {
   vendorMasterId: string;
   vendor_name: string;
   address: string;
-  phone_no: number;
+  phone_no: string;
   email?: string | null;
   dl_no: string;
   gstin: string;
@@ -136,7 +137,7 @@ export type MemoMasterType = {
   memoNo: string;
   patient_name: string;
   doctor_name: string;
-  contact: number;
+  contact: string;
   diagnostics?: string;
   address?: string;
   transaction_id?: string;
@@ -173,6 +174,7 @@ export type MemoPricesType = {
   };
   expiry: string;
   pack: string;
+  hsnCode?: string;
   hscCode?: string;
   mfgBy: string
 };
@@ -184,7 +186,7 @@ export type memoEditInput = {
   patient_name?: string;
   doctor_name?: string;
   address?: string;
-  contact?: number;
+  contact?: string;
   diagnostics?: string;
   transaction_id?: string;
   total_discount?: number;
@@ -211,18 +213,29 @@ export type memoPriceInput = {
   mfgBy: string;
 }
 
-enum userRole {
-  ADMIN,
-  MEMBER,
-}
+export type UserRole = "admin" | "employer";
 
-export type UserType = {
+export type AuthUser = {
   userId: string;
-  role: userRole;
-  username: string;
-  password: string;
-  updatedAt: Date;
-  createdAt: Date;
+  loginId: string;
+  name?: string | null;
+  phone?: string | null;
+  role: UserRole;
+  isActive: boolean;
+  createdAt?: Date | string;
+  updatedAt?: Date | string;
+};
+
+export type ShopDetails = {
+  shopId: string;
+  shop_name: string;
+  owner_name: string;
+  gstin: string;
+  dl_no: string;
+  address: string;
+  primary_phone: string;
+  alternate_phone?: string | null;
+  email?: string | null;
 };
 
 export enum componentType {
@@ -231,7 +244,8 @@ export enum componentType {
   medicineForm = "medicineForm",
   vendorForm = "vendorForm",
   tables = "tables",
-  backup = "backup"
+  employers = "employers",
+  backup = "backup",
 }
 
 export enum tableTypes {

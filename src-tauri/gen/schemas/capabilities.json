@@ -1,0 +1,1 @@
+{"default":{"identifier":"default","description":"Default desktop capabilities for Medical Store RMS","local":true,"windows":["main"],"permissions":["core:default",{"identifier":"shell:allow-execute","allow":[{"name":"binaries/backend","sidecar":true}]}]}}

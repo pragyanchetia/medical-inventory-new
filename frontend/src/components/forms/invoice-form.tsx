@@ -1,24 +1,11 @@
-
 "use client";
 
 import React, { useEffect } from "react";
-
-import { Input } from "@/components/ui/input"; 
+import { Input } from "@/components/ui/input";
 import { GetMedicines } from "../../../../backend/src/shared/types";
-import { ScrollArea } from "@/components/ui/scroll-area";
-
-import Table from "@mui/material/Table";
-import TableBody from "@mui/material/TableBody";
-import TableCell from "@mui/material/TableCell";
-import TableContainer from "@mui/material/TableContainer";
-import TableHead from "@mui/material/TableHead";
-import TableRow from "@mui/material/TableRow";
-import Paper from "@mui/material/Paper";
-
-import { TotalsProps } from "../blocks/create-invoice"; 
+import { TotalsProps } from "../blocks/create-invoice";
 import MedicineListStocked from "../select-medicine";
 
-//here type changes
 export interface MedicineSelected extends GetMedicines {
   selected: boolean;
 }
@@ -27,9 +14,15 @@ interface MedicinesBillProps {
   stockOnly: boolean;
   totals: TotalsProps;
   selectedMedicines: GetMedicines[];
-  handleSelectedMedicineQuantity: (batchNo: string, quantity: any) => void;
+  handleSelectedMedicineQuantity: (batchNo: string, quantity: number) => void;
   handleSelectedMedicines: (selectedMedicines: GetMedicines[]) => void;
-  handleTotals: (gross: number, gt: number, td: number, gst: number, tq: number) => void;
+  handleTotals: (
+    gross: number,
+    gt: number,
+    td: number,
+    gst: number,
+    tq: number
+  ) => void;
 }
 
 const InvoiceBillingForm: React.FC<MedicinesBillProps> = ({
@@ -40,7 +33,6 @@ const InvoiceBillingForm: React.FC<MedicinesBillProps> = ({
   handleTotals,
   totals,
 }) => {
-  //Table Headers:
   const header = [
     "Particulars",
     "Pack",
@@ -54,113 +46,158 @@ const InvoiceBillingForm: React.FC<MedicinesBillProps> = ({
     "Disc %",
     "GST %",
     "Amount",
-  ]; 
+  ];
 
-  //calculation final prices: Update: value update function
   useEffect(() => {
-    const updateTotals = () => {
-      const totalDiscount = selectedMedicines?.reduce((acc, curr) => acc + curr.discount, 0)/selectedMedicines?.length;
-      const totalGst= selectedMedicines?.reduce((acc, curr) => acc + curr.gst, 0)/selectedMedicines?.length;
-      const grossPrice= selectedMedicines?.reduce((acc, curr) => acc + curr.total_updated_amount, 0);
-      const grandTotal= (grossPrice + totalGst) - totalDiscount;
-      const totalQuantity = selectedMedicines?.reduce((acc, curr)=> acc+curr.quantity, 0);
-      
-      const discount = Math.floor(totalDiscount *100)/100;
-      const gst = Math.floor(totalGst *100)/100;
-      const gross = Math.floor(grossPrice *100)/100;
-      const grand = Math.floor(grandTotal *100)/100;
-      const quantity = Math.floor(totalQuantity *100)/100;
-      
-      handleTotals(gross, grand, discount, gst, quantity);
-    };
+    if (!selectedMedicines || selectedMedicines.length === 0) {
+      handleTotals(0, 0, 0, 0, 0);
+      return;
+    }
 
-    updateTotals();
-  }, [
-    handleTotals,
-    selectedMedicines,
-    totals.grandTotal,
-    totals.grossPrice,
-    totals.totalDiscount,
-    totals.totalGst,
-    totals.total_quantity
-  ]);
+    let grossPrice = 0;
+    let totalDiscount = 0;
+    let totalGst = 0;
+    let totalQuantity = 0;
+
+    for (const curr of selectedMedicines) {
+      const qty = Number.isFinite(curr.quantity) && curr.quantity > 0 ? curr.quantity : 0;
+      const unitPrice = stockOnly ? Number(curr.mrp || 0) : Number(curr.rate || 0);
+      const lineAmount = Number.isFinite(curr.total_updated_amount)
+        ? curr.total_updated_amount
+        : qty * unitPrice;
+      const discPct = Number.isFinite(curr.discount) ? curr.discount : 0;
+      const gstPct = Number.isFinite(curr.gst) ? curr.gst : 0;
+
+      grossPrice += lineAmount;
+      totalDiscount += lineAmount * (discPct / 100);
+      totalGst += lineAmount * (gstPct / 100);
+      totalQuantity += qty;
+    }
+
+    const grandTotal = Math.max(0, grossPrice + totalGst - totalDiscount);
+
+    const discount = Math.round(totalDiscount * 100) / 100;
+    const gst = Math.round(totalGst * 100) / 100;
+    const gross = Math.round(grossPrice * 100) / 100;
+    const grand = Math.round(grandTotal * 100) / 100;
+    const quantity = Math.round(totalQuantity);
+
+    handleTotals(gross, grand, discount, gst, quantity);
+  }, [handleTotals, selectedMedicines, stockOnly]);
 
   return (
-    <div className="grid grid-rows-[.5fr_.7fr_.3fr] gap-4 w-full">
+    <div className="space-y-4 w-full">
+      <div className="bg-white border border-slate-300 rounded-lg p-5 shadow-sm space-y-4">
+        <MedicineListStocked
+          stockOnly={stockOnly}
+          selectedMedicines={selectedMedicines as GetMedicines[]}
+          handleSelectedMedicines={handleSelectedMedicines}
+        />
 
-      <MedicineListStocked stockOnly={stockOnly} selectedMedicines={selectedMedicines as GetMedicines[]} handleSelectedMedicines={handleSelectedMedicines}/>
-
-      <ScrollArea
-        id="select"
-        className="w-full h-[60vh] rounded-md p-4 bg-[#b4d1dd]"
-      >
-        {
-          <TableContainer component={Paper}>
-            <Table sx={{ minWidth: 650 }} aria-label="simple table">
-              <TableHead>
-                <TableRow>
-                  {header.map((head, key) => (
-                    <TableCell key={key}>{head}</TableCell>
-                  ))}
-                </TableRow>
-              </TableHead>
+        <div className="w-full overflow-x-auto border border-slate-300 rounded-md">
+          <table className="w-full text-left border-collapse min-w-[780px]">
+            <thead>
+              <tr className="bg-[#405D72] text-[#efefef] text-xs font-semibold">
+                {header.map((head, key) => (
+                  <th key={key} className="py-2.5 px-3 whitespace-nowrap">
+                    {head}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200 text-xs bg-white">
               {selectedMedicines?.length > 0 ? (
-                <TableBody>
-                  {selectedMedicines.map((med, key) => (
-                    <TableRow
-                      key={key}
-                      sx={{
-                        "&:last-child td, &:last-child th": { border: 0 },
-                      }}
-                    >
-                      <TableCell component="th" scope="med">
-                        {med?.batchToMedicine?.medicine_name}
-                      </TableCell>
-                      <TableCell align="right">{med.batchToMedicine?.pack}</TableCell>
-                      <TableCell align="right">{med.batchToMedicine?.hsnCode}</TableCell>
-                      <TableCell align="right">{med.batchToMedicine?.mfgBy}</TableCell>
-                      <TableCell align="right">{med.batchNo}</TableCell>
-                      <TableCell align="right">{med.expiry?.split("-").reverse().join("-")}</TableCell>
-                      <TableCell align="right">
-                        <Input
-                          type="number"
-                          key={med.batchNo}
-                          placeholder="qty"
-                          min={0}  
-                          className="max-w-[6vw]"
-                          value={med.quantity}
-                          onChange={(e) => 
-                            handleSelectedMedicineQuantity(med.batchNo, e.target.valueAsNumber)
-                          }
-                        />
-                      </TableCell>
-                      <TableCell align="right">{med.mrp}</TableCell>
-                      <TableCell align="right">{med.rate}</TableCell>
-                      <TableCell align="right">{med.discount}</TableCell>
-                      <TableCell align="right">{med.gst}</TableCell>
-                      <TableCell align="right">{med.total_updated_amount}</TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
+                selectedMedicines.map((med) => (
+                  <tr key={med.batchNo} className="hover:bg-slate-50">
+                    <td className="py-2.5 px-3 font-semibold text-[#193b4f]">
+                      {med?.batchToMedicine?.medicine_name}
+                    </td>
+                    <td className="py-2.5 px-3">
+                      {med.batchToMedicine?.pack}
+                    </td>
+                    <td className="py-2.5 px-3">
+                      {med.batchToMedicine?.hsnCode || "—"}
+                    </td>
+                    <td className="py-2.5 px-3">
+                      {med.batchToMedicine?.mfgBy}
+                    </td>
+                    <td className="py-2.5 px-3 font-mono">{med.batchNo}</td>
+                    <td className="py-2.5 px-3 whitespace-nowrap">
+                      {med.expiry?.split("-").reverse().join("-")}
+                    </td>
+                    <td className="py-1.5 px-3">
+                      <Input
+                        type="number"
+                        placeholder="qty"
+                        min={1}
+                        max={stockOnly && med.availableStock ? med.availableStock : undefined}
+                        className="w-20 h-8 text-xs"
+                        value={
+                          Number.isFinite(med.quantity) && med.quantity > 0
+                            ? med.quantity
+                            : ""
+                        }
+                        onChange={(e) => {
+                          const raw = e.target.valueAsNumber;
+                          const safeQty = Number.isNaN(raw)
+                            ? 0
+                            : Math.max(0, Math.floor(raw));
+                          handleSelectedMedicineQuantity(med.batchNo, safeQty);
+                        }}
+                      />
+                    </td>
+                    <td className="py-2.5 px-3">₹{med.mrp}</td>
+                    <td className="py-2.5 px-3">₹{med.rate}</td>
+                    <td className="py-2.5 px-3">{med.discount}%</td>
+                    <td className="py-2.5 px-3">{med.gst}%</td>
+                    <td className="py-2.5 px-3 font-semibold">
+                      ₹{Number(med.total_updated_amount || 0).toFixed(2)}
+                    </td>
+                  </tr>
+                ))
               ) : (
-                <div className="text-md font-medium p-5">Nothing Selected</div>
+                <tr>
+                  <td
+                    colSpan={header.length}
+                    className="py-8 text-center text-sm text-slate-500"
+                  >
+                    Nothing Selected
+                  </td>
+                </tr>
               )}
-            </Table>
-          </TableContainer>
-        }
-      </ScrollArea>
+            </tbody>
+          </table>
+        </div>
+      </div>
 
-      <div className="max-w-[100vw] flex flex-row justify-end">
-        <div className="w-[35%] text-start text-lg rounded-md bg-[#b4d1dd] p-7 pl-12">
-          <h1 className="py-1">Gross: &#8360; {totals.grossPrice}</h1>
-          <h1 className="py-1">Discount: &#8360; {totals.totalDiscount}</h1>
-          <h1 className="py-1">GST: &#8360; {totals.totalGst}</h1>
-          <h1 className="py-1 text-[1.3rem] text-teal-600">
-            Grand Total: &#8360; {totals.grandTotal}
-          </h1>
+      <div className="flex justify-end">
+        <div className="w-full sm:w-80 rounded-lg bg-white border border-slate-300 shadow-sm p-4 space-y-1.5 text-sm">
+          <div className="flex justify-between">
+            <span className="text-slate-600">Gross:</span>
+            <span className="font-semibold">
+              ₹{Number(totals.grossPrice || 0).toFixed(2)}
+            </span>
+          </div>
+          <div className="flex justify-between">
+            <span className="text-slate-600">Discount:</span>
+            <span className="font-semibold">
+              ₹{Number(totals.totalDiscount || 0).toFixed(2)}
+            </span>
+          </div>
+          <div className="flex justify-between">
+            <span className="text-slate-600">GST:</span>
+            <span className="font-semibold">
+              ₹{Number(totals.totalGst || 0).toFixed(2)}
+            </span>
+          </div>
+          <div className="flex justify-between pt-2 border-t border-slate-200 text-base font-bold text-[#193b4f]">
+            <span>Grand Total:</span>
+            <span>₹{Number(totals.grandTotal || 0).toFixed(2)}</span>
+          </div>
         </div>
       </div>
     </div>
   );
 };
+
 export default InvoiceBillingForm;

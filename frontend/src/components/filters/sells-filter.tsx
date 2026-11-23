@@ -1,7 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
-import { Label } from "../ui/label";
+import React, { useEffect, useState } from "react";
 import { Input } from "../ui/input";
 import { MemoPricesType } from "../../../../backend/src/shared/types";
 
@@ -18,14 +17,8 @@ interface searchProps {
   logs: MemoPricesType[];
   handleFilterData: (filteredData: MemoPricesType[]) => void;
 }
+
 const SellsFilter = ({ logs, handleFilterData }: searchProps) => {
-  const [tempFilter, setTempFilter] = useState<MemoPricesType[]>([]);
-
-  const handleData = useMemo(
-    () => handleFilterData(tempFilter),
-    [tempFilter, handleFilterData]
-  );
-
   const [searchParams, setSearchParams] = useState<searchTypes>({
     memoNo: "",
     medicineName: "",
@@ -34,114 +27,112 @@ const SellsFilter = ({ logs, handleFilterData }: searchProps) => {
     expiry: "",
     sellingDate: "",
   });
-  const handleSearchParams = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setSearchParams((prev) => {
-      const updatedParams = {
-        ...prev,
-        [e.target.name]: e.target.value,
-      };
 
-      e.target.name === "memoNo" && updatedParams?.memoNo
-        ? setTempFilter(
-            logs.filter((lg) =>
-              lg.memoPriceToMaster?.memoNo
-                ?.toLowerCase()
-                .includes(updatedParams?.memoNo.toLowerCase())
-            )
-          )
-        : e.target.name === "batchNo" && updatedParams?.batchNo
-        ? setTempFilter(
-            logs.filter((lg) =>
-              lg.batchNo
-                ?.toLowerCase()
-                .includes(updatedParams?.batchNo.toLowerCase())
-            )
-          )
-        : e.target.name === "medicineName" && updatedParams?.medicineName
-        ? setTempFilter(
-            logs.filter((lg) =>
-              lg.medicine_name
-                ?.toLowerCase()
-                .includes(updatedParams?.medicineName.toLowerCase())
-            )
-          )
-        : e.target.name === "buyerName" && updatedParams?.buyerName
-        ? setTempFilter(
-            logs.filter((lg) =>
-              lg.memoPriceToMaster?.buyer_name
-                ?.toLowerCase()
-                .includes(updatedParams?.buyerName.toLowerCase())
-            )
-          )
-        : e.target.name === "expiry" && updatedParams?.expiry
-        ? setTempFilter(
-            logs.filter((lg) =>
-              lg?.expiry?.includes(updatedParams?.expiry)
-            )
-          )
-        : setTempFilter(logs);
+  useEffect(() => {
+    const filtered = logs.filter((lg) => {
+      const matchMemo =
+        !searchParams.memoNo ||
+        lg.memoPriceToMaster?.memoNo
+          ?.toLowerCase()
+          .includes(searchParams.memoNo.toLowerCase());
+      const matchBatch =
+        !searchParams.batchNo ||
+        lg.batchNo?.toLowerCase().includes(searchParams.batchNo.toLowerCase());
+      const matchMed =
+        !searchParams.medicineName ||
+        lg.medicine_name
+          ?.toLowerCase()
+          .includes(searchParams.medicineName.toLowerCase());
+      const matchPatient =
+        !searchParams.buyerName ||
+        lg.memoPriceToMaster?.patient_name
+          ?.toLowerCase()
+          .includes(searchParams.buyerName.toLowerCase()) ||
+        lg.memoPriceToMaster?.buyer_name
+          ?.toLowerCase()
+          .includes(searchParams.buyerName.toLowerCase());
+      const matchExp =
+        !searchParams.expiry || lg.expiry?.includes(searchParams.expiry);
+      const matchDate =
+        !searchParams.sellingDate ||
+        lg.memoPriceToMaster?.memoDate?.includes(searchParams.sellingDate);
 
-      return updatedParams;
+      return (
+        matchMemo &&
+        matchBatch &&
+        matchMed &&
+        matchPatient &&
+        matchExp &&
+        matchDate
+      );
     });
+    handleFilterData(filtered);
+  }, [logs, searchParams, handleFilterData]);
+
+  const handleSearchParams = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const { name, value } = e.target;
+    setSearchParams((prev) => ({ ...prev, [name]: value }));
   };
-  handleData;
+
   const filtersInput = [
     {
       name: "memoNo",
       type: "text",
-      ph: "Enter Memo No",
+      ph: "Memo no...",
       label: "Memo No",
       value: searchParams.memoNo,
     },
     {
       name: "medicineName",
       type: "text",
-      ph: "Enter Medicine Name",
+      ph: "Medicine...",
       label: "Medicine Name",
       value: searchParams.medicineName,
     },
     {
       name: "batchNo",
       type: "text",
-      ph: "Enter Batch No",
+      ph: "Batch no...",
       label: "Batch No",
       value: searchParams.batchNo,
     },
     {
       name: "buyerName",
       type: "text",
-      ph: "Enter Buyer Name",
-      label: "Buyer Name",
+      ph: "Patient name...",
+      label: "Patient Name",
       value: searchParams.buyerName,
-    },
-    {
-      name: "expiry",
-      type: "date",
-      ph: "Enter Expiry Date",
-      label: "Expiry Date",
-      value: searchParams.expiry,
     },
     {
       name: "sellingDate",
       type: "date",
-      ph: "Enter Selling Date",
+      ph: "Sale date",
       label: "Selling Date",
       value: searchParams.sellingDate,
+    },
+    {
+      name: "expiry",
+      type: "date",
+      ph: "Expiry date",
+      label: "Expiry Date",
+      value: searchParams.expiry,
     },
   ];
 
   return (
-    <div className="flex flex-row min-w-full flex-wrap justify-start gap-x-4 mb-2">
+    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3 w-full">
       {filtersInput.map((ip, key) => (
-        <div className="w-[15vw]" key={key}>
-          <Label>{ip.label}</Label>
+        <div key={key} className="space-y-1">
+          <label className="text-[11px] font-semibold text-[#5E747D]">
+            {ip.label}
+          </label>
           <Input
             type={ip.type}
             placeholder={ip.ph}
             name={ip.name}
             value={ip.value}
-            onChange={(e) => handleSearchParams(e)}
-            className="rounded-sm max-w-[100%]  max-h-[30px] focus-visible:ring-0 mt-1"
+            onChange={handleSearchParams}
+            className="h-9 text-xs"
           />
         </div>
       ))}

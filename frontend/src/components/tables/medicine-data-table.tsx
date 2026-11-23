@@ -1,39 +1,33 @@
+"use client";
+
 import React, { useCallback, useEffect, useState } from "react";
 import { MedicinesType } from "../../../../backend/src/shared/types";
 import { server } from "@/utils/server";
-
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-
-import Table from "@mui/material/Table";
-import TableBody from "@mui/material/TableBody";
-import TableCell from "@mui/material/TableCell";
-import TableContainer from "@mui/material/TableContainer";
-import TableHead from "@mui/material/TableHead";
-import TableRow from "@mui/material/TableRow";
 import MedicineFilter from "../filters/medicines-filter";
-import useLoading from "@/hooks/loader.hook"; 
+import useLoading from "@/hooks/loader.hook";
 import { TablePagination } from "@mui/material";
 import ExportTable from "../export";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Trash2 } from "lucide-react";
-import { jwtDecode } from "jwt-decode";
-import { ScrollArea } from "../ui/scroll-area";
+import { useAuth } from "@/hooks/auth-context";
 
 const MedicineDataTable = () => {
   const isLoading = useLoading();
+  const { isAdmin } = useAuth();
+
   const header = [
     "SlNo.",
     "Particulars",
     "Batch No",
-    "mfgBy",
+    "MFG By",
     "Pack",
     "HSN",
     "Qty",
@@ -42,34 +36,22 @@ const MedicineDataTable = () => {
     "Rate",
     "Total Price",
     "Exp",
-    "Delete",
+    ...(isAdmin ? ["Delete"] : []),
   ];
 
   const [medicines, setMedicines] = useState<MedicinesType[]>([]);
-
   const [filteredData, setFilteredData] = useState<MedicinesType[]>([]);
 
-  const handleFilterData = useCallback((filteredData: MedicinesType[]) => {
-    setFilteredData(() => [...filteredData]);
+  const handleFilterData = useCallback((next: MedicinesType[]) => {
+    setFilteredData([...next]);
+    setPage(0);
   }, []);
-
-  const [isAdmin, setIsAdmin] = useState<boolean>(false);
 
   useEffect(() => {
     const getLogs = async () => {
       try {
         const response = await server.get(`/tableRoute/get-all-med`);
         setMedicines(response.data);
-        try {
-          const decodedToken: any = jwtDecode(
-            localStorage.getItem("token") as string
-          );
-          if (decodedToken.role === "admin") {
-            setIsAdmin(true);
-          }
-        } catch (error) {
-          console.error("Not Admin!", error);
-        }
       } catch (error) {
         console.log("Error fetching medicines:", error);
       }
@@ -81,392 +63,336 @@ const MedicineDataTable = () => {
     setFilteredData(medicines);
   }, [medicines]);
 
-  let totalStock = filteredData.reduce((accumulator, currentValue) => {
-    return accumulator + currentValue.quantity;
-  }, 0);
+  const [removeDeleted, setRemovedDeleted] = useState<string[]>([]);
+  const visibleData = filteredData.filter(
+    (med) => !removeDeleted.includes(med.batchNo)
+  );
 
-  let totalAmount = filteredData.reduce((accumulator, currentValue) => {
-    return accumulator + currentValue.total_amount;
-  }, 0);
+  const [updatedDeltas, setUpdatedDeltas] = useState<Record<string, number>>(
+    {}
+  );
 
-  let lowStockItems = filteredData.filter((med) => {
-    return med.quantity < 5;
-  });
+  const totalStock = visibleData.reduce(
+    (acc, cur) => acc + cur.quantity + (updatedDeltas[cur.batchNo] || 0),
+    0
+  );
+  const totalAmount = visibleData.reduce(
+    (acc, cur) =>
+      acc + cur.total_amount + (updatedDeltas[cur.batchNo] || 0) * cur.rate,
+    0
+  );
+  const lowStockItems = visibleData.filter(
+    (med) => med.quantity + (updatedDeltas[med.batchNo] || 0) < 5
+  );
 
   const today = new Date();
-  const date = new Intl.DateTimeFormat("en-GB").format(today);
-
-  const currentYear = parseInt(date.substring(6));
-  const currentMonth = parseInt(date.substring(3));
-  let expireSoonItems = filteredData.filter((med) => {
-    return (
-      parseInt(med.expiry) === currentYear &&
-      parseInt(med.expiry.substring(5)) - currentMonth === 1
-    );
+  const cutoff = new Date();
+  cutoff.setDate(today.getDate() + 45);
+  const expireSoonItems = visibleData.filter((med) => {
+    if (!med.expiry) return false;
+    const d = new Date(med.expiry);
+    return !isNaN(d.getTime()) && d <= cutoff;
   });
 
   const [page, setPage] = useState<number>(0);
-  const [rowsPerPage, setRowsPerPage] = useState<number>(6);
+  const [rowsPerPage, setRowsPerPage] = useState<number>(8);
 
-  const handlePageChange = (e: unknown, newPage: number) => {
-    setPage(newPage);
-  };
-
-  const handleRowsPerPageChange = (
-    event: React.ChangeEvent<HTMLInputElement>
-  ) => {
-    setRowsPerPage(parseInt(event.target.value, 10));
-    setPage(1);
-  };
-
-  const [quantity, setQuantity] = useState<number>();
-  const [updatedQuantity, setUpdatedQuantity] = useState<number>(0);
-  const [update, setUpdate] = useState<string>("");
-
-  const [alertMessage, setAlertMessage] = useState<string>(""); 
+  const [quantity, setQuantity] = useState<number | "">("");
+  const [alertMessage, setAlertMessage] = useState<string>("");
 
   const alertWindow = (message: string) => {
-    setAlertMessage(message); 
-    setTimeout(()=> setAlertMessage(""), 2400);
-  }
-  const handleChange = (event: React.FormEvent<HTMLInputElement>) => {
-    setQuantity(event.currentTarget.valueAsNumber);
+    setAlertMessage(message);
+    setTimeout(() => setAlertMessage(""), 2400);
   };
 
-  const handleSubmit = async (
+  const handleSubmitStock = async (
     event: React.FormEvent<HTMLFormElement>,
     batchNo: string,
     rate: number
   ) => {
     event.preventDefault();
-    const data = {
-      stockInt: quantity,
-      rate: rate,
-      batchNo: batchNo,
-    };
+    const stockInt = Number(quantity);
+    if (!stockInt || stockInt <= 0) return;
+
     try {
-      setUpdate(batchNo);
-      await server.post("/tableRoute/add-med-stock", data).then((res) => 
-        alertWindow(res.data.message || "Error Adding Stock!")
-      ).finally(()=> {
-        setUpdatedQuantity(data.stockInt as number);
+      const res = await server.post("/tableRoute/add-med-stock", {
+        stockInt,
+        rate,
+        batchNo,
       });
-      
+      alertWindow(res.data.message || "Stock updated!");
+      setUpdatedDeltas((prev) => ({
+        ...prev,
+        [batchNo]: (prev[batchNo] || 0) + stockInt,
+      }));
+      setQuantity("");
     } catch (error: any) {
-      if (error) { 
-        alertWindow(error.response?.data?.message);
-      }
+      alertWindow(error?.response?.data?.message || "Error adding stock.");
     }
   };
 
-  const [removeDeleted, setRemovedDeleted] = useState<string[]>([""]);  
-  const [shouldDelete, setShouldDelete] = useState<boolean>(false);
-  const [deleteBatchNo, setDeleteBatchNo] = useState<string>("");
-  let confirm = false;
-  const handleDelete = async (batchNo: string) => { 
-    const data = { 
-      batchNo: batchNo,
-    };
+  const [confirmBatchNo, setConfirmBatchNo] = useState<string>("");
+
+  const handleDelete = async (batchNo: string) => {
     try {
-      await server.delete(
-        "/tableRoute/delete-batch", {data}
-      ).then((res)=> console.log(res.data.message || "Error Updating Memo")).finally(()=> {
-        setRemovedDeleted((prev) => [...prev, batchNo]);
+      const res = await server.delete("/tableRoute/delete-batch", {
+        data: { batchNo },
       });
-      
+      setRemovedDeleted((prev) => [...prev, batchNo]);
+      setConfirmBatchNo("");
+      alertWindow(res.data?.message || "Batch deleted!");
     } catch (error: any) {
-      if (error) {
-        console.log(error);
-        console.log(error.response?.data?.message);
-      }
+      alertWindow(error?.response?.data?.message || "Failed to delete batch.");
     }
   };
 
   return (
-    <ScrollArea className="h-[90vh]">
-      <div className="grid grid-rows-[.2fr_.2fr_.6fr] min-w-full p-5 gap-2">
-        {/* Logistics: */}
-        <div className="grid grid-rows-[.1fr_1fr] text-[1rem] bg-[#9ba8b3] p-4 rounded-lg">
-          <div>
-            <h2 className="mb-2">Logistics</h2>
-          </div>
-          <div className="grid grid-cols-[.3fr_.4fr_.4fr] gap-3">
-            <div className="bg-slate-300 rounded-sm p-2">
-              <h2 className="text-[16px]">
-                Total Stock:{" "}
-                <span className="block text-3xl p-1">{totalStock}</span>
-              </h2>
-              <h2 className="text-[16px]">
-                Total Stock Amount:{" "}
-                <span className="block text-3xl p-1">{totalAmount}</span>
-              </h2>
+    <div className="space-y-4">
+      {/* Logistics Panel */}
+      <div className="bg-white border border-slate-300 rounded-lg p-4 shadow-sm space-y-3">
+        <h2 className="text-sm font-bold text-[#193b4f]">Logistics</h2>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <div className="bg-slate-100 border border-slate-200 rounded-md p-3 flex justify-between items-center">
+            <div>
+              <p className="text-xs text-slate-600">Total Stock</p>
+              <p className="text-2xl font-bold text-[#193b4f]">{totalStock}</p>
             </div>
-            <div className="bg-slate-300 rounded-sm p-2">
-              <h2 className="mb-2">Low On Stock: </h2>
-              <ScrollArea>
-                {lowStockItems.map((lowStockItem, key) => (
-                  <div
-                    className="grid grid-cols-[.1fr_.8fr_.1fr] text-[13px] text-red-500 border-y-[1.3px] border-slate-200 pr-2"
-                    key={key}
-                  >
-                    <p className=" pl-2 py-1">{key + 1}</p>
-                    <p className=" pl-2 py-1">
-                      {lowStockItem.batchToMedicine?.medicine_name}
-                    </p>
-                    <p className=" pl-2 py-1">{lowStockItem.quantity}</p>
-                  </div>
-                ))}
-              </ScrollArea>
-            </div>
-            <div className="bg-slate-300 rounded-sm p-2">
-              <h2 className="mb-2">Expired next month: </h2>
-              <ScrollArea>
-                {expireSoonItems.sort((x, y) => x.batchToMedicine?.medicine_name.localeCompare(y.batchToMedicine?.medicine_name)).map((items, key) => (
-                  <div
-                    className="grid grid-cols-[.1fr_.7fr_.2fr] text-[13px] text-red-500 border-y-[1.3px] border-slate-200 pr-2"
-                    key={key}
-                  >
-                    <p className=" pl-2 py-1">{key + 1}</p>
-                    <p className=" pl-2 py-1">
-                      {items.batchToMedicine?.medicine_name}
-                    </p>
-                    <p className="py-1">
-                      {items.expiry
-                        ?.split("-")
-                        .reverse()
-                        .join("-")
-                        .substring(3)}
-                    </p>
-                  </div>
-                ))}
-              </ScrollArea>
+            <div className="text-right">
+              <p className="text-xs text-slate-600">Total Stock Amount</p>
+              <p className="text-2xl font-bold text-[#193b4f]">
+                ₹{Math.round(totalAmount)}
+              </p>
             </div>
           </div>
-        </div>
 
-        {/* Filter */}
-        <div className="grid grid-rows-[.1fr_.9fr] text-[1rem] bg-[#9ba8b3] p-4 rounded-lg">
-          <div>
-            <h2>Filter</h2>
-          </div>
-          <div className="grid grid-cols-[1fr_.1fr] bg-[#9ba8b3] rounded-lg items-center">
-            <MedicineFilter
-              meds={medicines}
-              handleFilterData={handleFilterData}
-            />
-            <ExportTable data={filteredData} tableType="inventory" />
-          </div>
-        </div>
-
-        {/* table */}
-        <div className="mb-14 min-w-[80%]">
-          {
-            <TableContainer>
-              <Table sx={{ minWidth: 650 }} aria-label="simple table">
-                <TableHead>
-                  <TableRow className="border-2 border-black">
-                    {header.map((head, key) => (
-                      <TableCell className="border-l-2 border-black" key={key}>
-                        <p className="flex justify-center font-bold text-[12px]">
-                          {head}
-                        </p>
-                      </TableCell>
-                    ))}
-                  </TableRow>
-                </TableHead>
-                {isLoading ? (
-                  <p className="ml-5 text-md font-medium mt-2">Loading...</p>
-                ) : filteredData.length > 0 ? (
-                  <TableBody className="border-2 border-black">
-                    {filteredData
-                     .filter((med) => !removeDeleted.includes(med.batchNo))
-                      .slice(
-                        page * rowsPerPage,
-                        page * rowsPerPage + rowsPerPage
-                      )
-                      .map((med, key) => (
-                        <TableRow
-                          key={key}
-                          sx={{
-                            "&:last-child td, &:last-child th": {},
-                          }}
-                        >
-                          <TableCell
-                            className="border-2 border-black"
-                            align="center"
-                          >
-                            <p className="text-[12px]">{key + 1}</p>
-                          </TableCell>
-                          <TableCell
-                            className="border-2 border-black"
-                            align="left"
-                          >
-                            <p className="text-[12px]">
-                              {med.batchToMedicine?.medicine_name}
-                            </p>
-                          </TableCell>
-                          <TableCell
-                            className="border-2 border-black"
-                            align="left"
-                          >
-                            <p className="text-[12px]">{med.batchNo}</p>
-                          </TableCell>
-                          <TableCell
-                            className="border-2 border-black "
-                            align="left"
-                          >
-                            <p className=" text-[12px]">
-                              {med.batchToMedicine?.mfgBy}
-                            </p>
-                          </TableCell>
-                          <TableCell
-                            className="border-2 border-black "
-                            align="left"
-                          >
-                            <p className=" text-[12px]">
-                              {" "}
-                              {med.batchToMedicine?.pack}
-                            </p>
-                          </TableCell>
-                          <TableCell
-                            className="border-2 border-black"
-                            align="left"
-                          >
-                            <p className=" text-[12px]">
-                              {med.batchToMedicine?.hsnCode}
-                            </p>
-                          </TableCell>
-                          <TableCell
-                            className="border-2 border-black"
-                            align="center"
-                          >
-                            <DropdownMenu>
-                              <DropdownMenuTrigger className="hover:bg-[#bacad6] p-3 rounded-md">
-                                <p className="text-[12px]">{(med.batchNo === update) ? med.quantity + updatedQuantity : med.quantity}</p>
-                              </DropdownMenuTrigger>
-                              <DropdownMenuContent>
-                                <DropdownMenuLabel>
-                                  Add Medicine
-                                  <div className="text-[14px] mb-3 text-green-500 font-semibold">
-                                    <h3>{alertMessage}</h3>
-                                  </div>
-                                </DropdownMenuLabel>
-                                <DropdownMenuSeparator />
-                                <div className="p-2 px-6">
-                                  <form
-                                    className="flex flex-row justify-center items-center gap-2"
-                                    onSubmit={(value) =>
-                                      handleSubmit(value, med.batchNo, med.rate)
-                                    }
-                                  >
-                                    <Input
-                                      className="max-w-[60%]"
-                                      type="number"
-                                      min={1}
-                                      value={quantity}
-                                      required
-                                      onChange={handleChange}
-                                      placeholder="add value quantity" 
-                                    /> 
-                                      <Button
-                                        className="w-[50px] p-2 text-[23px] font-semibold"
-                                        type="submit"
-                                      >
-                                        +
-                                      </Button> 
-                                  </form>
-                                </div>
-                              </DropdownMenuContent>
-                            </DropdownMenu>
-                          </TableCell>
-                          <TableCell
-                            className="border-2 border-black"
-                            align="left"
-                          >
-                            <p className=" text-[12px]">{med.location}</p>
-                          </TableCell>
-                          <TableCell
-                            className="border-2 border-black"
-                            align="left"
-                          >
-                            <p className=" text-[12px]">{med.mrp}</p>
-                          </TableCell>
-                          <TableCell
-                            className="border-2 border-black"
-                            align="left"
-                          >
-                            <p className=" text-[12px]">{med.rate}</p>
-                          </TableCell>
-                          <TableCell
-                            className="border-2 border-black"
-                            align="left"
-                          >
-                            <p className=" text-[12px]">{med.total_amount}</p>
-                          </TableCell>
-                          <TableCell
-                            className="border-2 border-black"
-                            align="left"
-                          >
-                            <p className=" text-[12px]">
-                              {med.expiry?.split("-").reverse().join("-")}
-                            </p>
-                          </TableCell>
-                          <TableCell
-                            className="border-2 border-black"
-                            align="left"
-                          >
-                            {!isLoading && isAdmin ? (
-                              <Button
-                                type="button"
-                                size={"sm"}
-                                className="text-[#efefef] hover:text-green-400"
-                                onClick={() => {
-                                  if (deleteBatchNo === med.batchNo) {
-                                    if (shouldDelete) {
-                                      if (confirm) {
-                                        handleDelete(med.batchNo);
-                                        setDeleteBatchNo(""); // Reset state after deletion
-                                        setShouldDelete(false);
-                                      } else {
-                                        setDeleteBatchNo(""); // Reset state if canceled
-                                      }
-                                    }
-                                  } else {
-                                    // Set the current batchNo to be confirmed
-                                    setDeleteBatchNo(med.batchNo);
-                                    setShouldDelete(true);
-                                  }
-                                  }}
-                              >
-                                {deleteBatchNo === med.batchNo && shouldDelete ? <p onClick={()=> {confirm = true}}>Sure?</p> : <Trash2 width={12} height={12} />}
-                              </Button>
-                            ) : (
-                              <p className="text-[12px]">admin</p>
-                            )}
-                          </TableCell>
-                        </TableRow>
-                      ))}
-                  </TableBody>
-                ) : (
-                  <div className="text-md font-medium p-5">
-                    No Medicine Found
+          <div className="bg-slate-100 border border-slate-200 rounded-md p-3">
+            <h3 className="text-xs font-bold text-[#193b4f] mb-1.5">
+              Low On Stock ({lowStockItems.length})
+            </h3>
+            <div className="max-h-20 overflow-y-auto divide-y divide-slate-200 text-xs">
+              {lowStockItems.length > 0 ? (
+                lowStockItems.map((item, idx) => (
+                  <div
+                    key={idx}
+                    className="flex justify-between py-1 text-red-600 font-medium"
+                  >
+                    <span className="truncate">
+                      {idx + 1}. {item.batchToMedicine?.medicine_name}
+                    </span>
+                    <span className="ml-2 shrink-0">{item.quantity}</span>
                   </div>
-                )}
-              </Table>
-            </TableContainer>
-          }
-          <TablePagination
-            rowsPerPageOptions={[6, 10, 25]}
-            component="div"
-            count={filteredData.length}
-            rowsPerPage={rowsPerPage}
-            page={page}
-            onPageChange={handlePageChange}
-            onRowsPerPageChange={handleRowsPerPageChange}
-          />
+                ))
+              ) : (
+                <p className="text-slate-500 py-1">None</p>
+              )}
+            </div>
+          </div>
+
+          <div className="bg-slate-100 border border-slate-200 rounded-md p-3">
+            <h3 className="text-xs font-bold text-[#193b4f] mb-1.5">
+              Expiring Soon ({expireSoonItems.length})
+            </h3>
+            <div className="max-h-20 overflow-y-auto divide-y divide-slate-200 text-xs">
+              {expireSoonItems.length > 0 ? (
+                expireSoonItems.map((item, idx) => (
+                  <div
+                    key={idx}
+                    className="flex justify-between py-1 text-red-600 font-medium"
+                  >
+                    <span className="truncate">
+                      {idx + 1}. {item.batchToMedicine?.medicine_name}
+                    </span>
+                    <span className="ml-2 shrink-0">
+                      {item.expiry?.split("-").reverse().join("-")}
+                    </span>
+                  </div>
+                ))
+              ) : (
+                <p className="text-slate-500 py-1">None</p>
+              )}
+            </div>
+          </div>
         </div>
       </div>
-    </ScrollArea>
+
+      {/* Filter Panel */}
+      <div className="bg-white border border-slate-300 rounded-lg p-4 shadow-sm space-y-3">
+        <div className="flex items-center justify-between">
+          <h2 className="text-sm font-bold text-[#193b4f]">Filter</h2>
+          <ExportTable data={visibleData} tableType="inventory" />
+        </div>
+        <MedicineFilter meds={medicines} handleFilterData={handleFilterData} />
+      </div>
+
+      {/* Table */}
+      <div className="bg-white border border-slate-300 rounded-lg shadow-sm overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse min-w-[900px]">
+            <thead>
+              <tr className="bg-[#405D72] text-[#efefef] text-xs font-semibold">
+                {header.map((head, key) => (
+                  <th key={key} className="py-2.5 px-3 whitespace-nowrap">
+                    {head}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200 text-xs">
+              {isLoading ? (
+                <tr>
+                  <td
+                    colSpan={header.length}
+                    className="py-8 text-center text-slate-500"
+                  >
+                    Loading...
+                  </td>
+                </tr>
+              ) : visibleData.length > 0 ? (
+                visibleData
+                  .slice(page * rowsPerPage, page * rowsPerPage + rowsPerPage)
+                  .map((med, key) => {
+                    const liveQty =
+                      med.quantity + (updatedDeltas[med.batchNo] || 0);
+                    return (
+                      <tr key={med.batchNo || key} className="hover:bg-slate-50">
+                        <td className="py-2.5 px-3">
+                          {page * rowsPerPage + key + 1}
+                        </td>
+                        <td className="py-2.5 px-3 font-semibold text-[#193b4f]">
+                          {med.batchToMedicine?.medicine_name}
+                        </td>
+                        <td className="py-2.5 px-3 font-mono">{med.batchNo}</td>
+                        <td className="py-2.5 px-3">
+                          {med.batchToMedicine?.mfgBy}
+                        </td>
+                        <td className="py-2.5 px-3">
+                          {med.batchToMedicine?.pack}
+                        </td>
+                        <td className="py-2.5 px-3">
+                          {med.batchToMedicine?.hsnCode || "—"}
+                        </td>
+                        <td className="py-2.5 px-3">
+                          {isAdmin ? (
+                            <DropdownMenu>
+                              <DropdownMenuTrigger className="px-2.5 py-1 rounded bg-slate-100 hover:bg-slate-200 border border-slate-300 font-semibold">
+                                {liveQty}
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent className="bg-white border border-slate-300 p-3 w-56 rounded-md shadow-lg">
+                                <DropdownMenuLabel className="p-0 pb-2 text-xs font-bold">
+                                  Add Medicine Stock
+                                  {alertMessage && (
+                                    <p className="text-[11px] text-emerald-700 mt-1">
+                                      {alertMessage}
+                                    </p>
+                                  )}
+                                </DropdownMenuLabel>
+                                <DropdownMenuSeparator className="mb-2" />
+                                <form
+                                  className="flex items-center gap-2"
+                                  onSubmit={(ev) =>
+                                    handleSubmitStock(ev, med.batchNo, med.rate)
+                                  }
+                                >
+                                  <Input
+                                    type="number"
+                                    min={1}
+                                    value={quantity}
+                                    required
+                                    onChange={(e) =>
+                                      setQuantity(
+                                        e.target.value
+                                          ? Number(e.target.value)
+                                          : ""
+                                      )
+                                    }
+                                    placeholder="Qty"
+                                    className="h-8 text-xs"
+                                  />
+                                  <Button type="submit" size="sm">
+                                    +
+                                  </Button>
+                                </form>
+                              </DropdownMenuContent>
+                            </DropdownMenu>
+                          ) : (
+                            <span className="font-semibold">{liveQty}</span>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3">{med.location}</td>
+                        <td className="py-2.5 px-3">₹{med.mrp}</td>
+                        <td className="py-2.5 px-3">₹{med.rate}</td>
+                        <td className="py-2.5 px-3 font-semibold">
+                          ₹{med.total_amount}
+                        </td>
+                        <td className="py-2.5 px-3 whitespace-nowrap">
+                          {med.expiry?.split("-").reverse().join("-")}
+                        </td>
+                        {isAdmin && (
+                          <td className="py-2.5 px-3 whitespace-nowrap">
+                            {confirmBatchNo === med.batchNo ? (
+                              <div className="inline-flex gap-1">
+                                <Button
+                                  type="button"
+                                  variant="destructive"
+                                  size="sm"
+                                  className="h-7 px-2 text-xs"
+                                  onClick={() => handleDelete(med.batchNo)}
+                                >
+                                  Sure?
+                                </Button>
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  className="h-7 px-2 text-xs"
+                                  onClick={() => setConfirmBatchNo("")}
+                                >
+                                  No
+                                </Button>
+                              </div>
+                            ) : (
+                              <Button
+                                type="button"
+                                size="sm"
+                                className="h-7 w-7 p-0"
+                                onClick={() => setConfirmBatchNo(med.batchNo)}
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </Button>
+                            )}
+                          </td>
+                        )}
+                      </tr>
+                    );
+                  })
+              ) : (
+                <tr>
+                  <td
+                    colSpan={header.length}
+                    className="py-8 text-center text-slate-500"
+                  >
+                    No Medicine Found
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        <TablePagination
+          rowsPerPageOptions={[8, 15, 25]}
+          component="div"
+          count={visibleData.length}
+          rowsPerPage={rowsPerPage}
+          page={page}
+          onPageChange={(_e, newPage) => setPage(newPage)}
+          onRowsPerPageChange={(e) => {
+            setRowsPerPage(parseInt(e.target.value, 10));
+            setPage(0);
+          }}
+        />
+      </div>
+    </div>
   );
 };
 

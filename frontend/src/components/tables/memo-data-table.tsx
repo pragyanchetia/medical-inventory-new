@@ -1,16 +1,7 @@
 "use client";
 
-import React, { Suspense, useCallback, useState } from "react";
-import Table from "@mui/material/Table";
-import TableBody from "@mui/material/TableBody";
-import TableCell from "@mui/material/TableCell";
-import TableContainer from "@mui/material/TableContainer";
-import TableHead from "@mui/material/TableHead";
-import TableRow from "@mui/material/TableRow";
-
-import { jwtDecode } from "jwt-decode";
-
-import { useEffect } from "react";
+import React, { Suspense, useCallback, useEffect, useState } from "react";
+import { useAuth } from "@/hooks/auth-context";
 import { server } from "@/utils/server";
 import { MemoMasterType } from "../../../../backend/src/shared/types";
 import useLoading from "@/hooks/loader.hook";
@@ -20,27 +11,10 @@ import { FilePenLine } from "lucide-react";
 import { Button } from "../ui/button";
 import MemoFilter from "../filters/memo-filter";
 import EditMemo from "../blocks/edit-memo";
-import { ScrollArea } from "../ui/scroll-area";
 
 const Memos = () => {
   const isLoading = useLoading();
-
-  const [isAdmin, setIsAdmin] = useState<boolean>(false);
-  useEffect(() => {
-    const fetchUser = async () => {
-      try {
-        const decodedToken: any = jwtDecode(
-          localStorage.getItem("token") as string
-        );
-        if (decodedToken.role === "admin") {
-          setIsAdmin(true);
-        }
-      } catch (error) {
-        console.error("Not Admin!", error);
-      }
-    };
-    fetchUser();
-  }, []);
+  const { isAdmin } = useAuth();
 
   const header = [
     "Sl No",
@@ -48,21 +22,21 @@ const Memos = () => {
     "Patient",
     "Phone No",
     "Address",
-    "diagnostics",
+    "Diagnostics",
     "Doctor",
     "Date",
     "Discount",
-    "Gst",
+    "GST",
     "Total",
-    "Edit",
+    ...(isAdmin ? ["Edit"] : []),
   ];
 
   const [memo, setMemo] = useState<MemoMasterType[]>([]);
-
   const [filteredData, setFilteredData] = useState<MemoMasterType[]>([]);
 
-  const handleFilterData = useCallback((filteredData: MemoMasterType[]) => {
-    setFilteredData(() => [...filteredData]);
+  const handleFilterData = useCallback((next: MemoMasterType[]) => {
+    setFilteredData([...next]);
+    setPage(0);
   }, []);
 
   const [editMemo, setEditMemo] = useState<boolean>(false);
@@ -77,7 +51,7 @@ const Memos = () => {
         const response = await server.get(`/memoRoute/get-memos`);
         setMemo(response.data);
       } catch (error) {
-        console.log("Error fetching medicines.\nError:", error);
+        console.log("Error fetching memos:", error);
       }
     };
     getMemos();
@@ -87,198 +61,115 @@ const Memos = () => {
     setFilteredData(memo);
   }, [memo]);
 
-  //pagination:
   const [page, setPage] = useState<number>(0);
-  const [rowsPerPage, setRowsPerPage] = useState<number>(6);
+  const [rowsPerPage, setRowsPerPage] = useState<number>(8);
 
-  const handlePageChange = (e: unknown, newPage: number) => {
-    setPage(newPage);
-  };
-
-  const handleRowsPerPageChange = (
-    event: React.ChangeEvent<HTMLInputElement>
-  ) => {
-    setRowsPerPage(parseInt(event.target.value, 10));
-    setPage(1);
-  };
+  if (editMemo) {
+    return <EditMemo openEdit={openEdit} memoId={editMemoId} />;
+  }
 
   return (
-    <ScrollArea className="h-[90vh]">
-      {editMemo ? (
-        <EditMemo openEdit={openEdit} memoId={editMemoId} />
-      ) : (
-        <Suspense fallback={<Loader />}>
-          <div className="grid grid-rows-[.2fr_.8fr] min-w-fit p-5 gap-2">
-            <div className="grid grid-rows-[.1fr_.9fr] text-[1rem] bg-[#9ba8b3] p-4 rounded-lg">
-              <div>
-                <h2>Search</h2>
-              </div>
-              <MemoFilter memo={memo} handleFilterData={handleFilterData} />
-            </div>
+    <Suspense fallback={<Loader />}>
+      <div className="space-y-4">
+        <div className="bg-white border border-slate-300 rounded-lg p-4 shadow-sm space-y-3">
+          <h2 className="text-sm font-bold text-[#193b4f]">Search</h2>
+          <MemoFilter memo={memo} handleFilterData={handleFilterData} />
+        </div>
 
-            <div className="p-2 mb-14 min-w-[70%]">
-              {
-                <TableContainer>
-                  <Table sx={{ minWidth: 650 }} aria-label="simple table">
-                    <TableHead>
-                      <TableRow className="border-2 border-black">
-                        {header.map((head, key) => (
-                          <TableCell
-                            className="border-l-2 border-black"
-                            key={key}
-                          >
-                            <p className="flex justify-center font-bold text-[12px]">
-                              {head}
-                            </p>
-                          </TableCell>
-                        ))}
-                      </TableRow>
-                    </TableHead>
-                    {isLoading ? (
-                      <p className="ml-5 text-md font-medium mt-2">Loading...</p>
-                    ) : filteredData.length > 0 ? (
-                      <TableBody className="border-2 border-black">
-                        {filteredData
-                          .slice(
-                            page * rowsPerPage,
-                            page * rowsPerPage + rowsPerPage
-                          )
-                          .map((memo, key) => (
-                            <TableRow
-                              key={key}
-                              sx={{
-                                "&:last-child td, &:last-child th": {},
+        <div className="bg-white border border-slate-300 rounded-lg shadow-sm overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse min-w-[860px]">
+              <thead>
+                <tr className="bg-[#405D72] text-[#efefef] text-xs font-semibold">
+                  {header.map((head, key) => (
+                    <th key={key} className="py-2.5 px-3 whitespace-nowrap">
+                      {head}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200 text-xs">
+                {isLoading ? (
+                  <tr>
+                    <td
+                      colSpan={header.length}
+                      className="py-8 text-center text-slate-500"
+                    >
+                      Loading...
+                    </td>
+                  </tr>
+                ) : filteredData.length > 0 ? (
+                  filteredData
+                    .slice(page * rowsPerPage, page * rowsPerPage + rowsPerPage)
+                    .map((m, key) => (
+                      <tr key={m.memoNo || key} className="hover:bg-slate-50">
+                        <td className="py-2.5 px-3">
+                          {page * rowsPerPage + key + 1}
+                        </td>
+                        <td className="py-2.5 px-3 font-mono font-semibold">
+                          {m.memoNo}
+                        </td>
+                        <td className="py-2.5 px-3 font-semibold text-[#193b4f]">
+                          {m.patient_name}
+                        </td>
+                        <td className="py-2.5 px-3">{m.contact}</td>
+                        <td className="py-2.5 px-3">{m.address}</td>
+                        <td className="py-2.5 px-3">{m.diagnostics}</td>
+                        <td className="py-2.5 px-3">{m.doctor_name}</td>
+                        <td className="py-2.5 px-3 whitespace-nowrap">
+                          {m.memoDate?.split("-").reverse().join("-")}
+                        </td>
+                        <td className="py-2.5 px-3">{m.total_discount}</td>
+                        <td className="py-2.5 px-3">{m.total_gst}</td>
+                        <td className="py-2.5 px-3 font-semibold">
+                          ₹{m.grand_total}
+                        </td>
+                        {isAdmin && (
+                          <td className="py-2.5 px-3">
+                            <Button
+                              type="button"
+                              size="sm"
+                              className="h-7 w-7 p-0"
+                              onClick={() => {
+                                openEdit(true);
+                                setEditMemoId(m.memoNo);
                               }}
                             >
-                              <TableCell
-                                className="border-2 border-black"
-                                align="center"
-                              >
-                                <p className="text-[12px]">{key + 1}</p>
-                              </TableCell>
-                              <TableCell
-                                className="border-2 border-black"
-                                align="left"
-                              >
-                                <p className="text-[12px]">
-                                  <p className="text-[12px]">{memo.memoNo}</p>
-                                </p>
-                              </TableCell>
-                              <TableCell
-                                className="border-2 border-black"
-                                align="left"
-                              >
-                                <p className="text-[12px]">
-                                  {memo.patient_name}
-                                </p>
-                              </TableCell>
-                              <TableCell
-                                className="border-2 border-black"
-                                align="left"
-                              >
-                                <p className="text-[12px]">{memo.contact}</p>
-                              </TableCell>
-                              <TableCell
-                                className="border-2 border-black "
-                                align="left"
-                              >
-                                <p className=" text-[12px]">{memo.address}</p>
-                              </TableCell>
-                              <TableCell
-                                className="border-2 border-black"
-                                align="left"
-                              >
-                                <p className=" text-[12px]">
-                                  {memo.diagnostics}
-                                </p>
-                              </TableCell>
-                              <TableCell
-                                className="border-2 border-black"
-                                align="left"
-                              >
-                                <p className=" text-[12px]">
-                                  {memo.doctor_name}
-                                </p>
-                              </TableCell>
-                              <TableCell
-                                className="border-2 border-black"
-                                align="left"
-                              >
-                                <p className=" text-[12px]">
-                                  {memo.memoDate
-                                    ?.split("-")
-                                    .reverse()
-                                    .join("-")}
-                                </p>
-                              </TableCell>
-                              <TableCell
-                                className="border-2 border-black"
-                                align="right"
-                              >
-                                <p className=" text-[12px]">
-                                  {memo.total_discount}
-                                </p>
-                              </TableCell>
-                              <TableCell
-                                className="border-2 border-black"
-                                align="left"
-                              >
-                                <p className=" text-[12px]">{memo.total_gst}</p>
-                              </TableCell>
-                              <TableCell
-                                className="border-2 border-black"
-                                align="left"
-                              >
-                                <p className=" text-[12px]">
-                                  {memo.grand_total}
-                                </p>
-                              </TableCell>
-
-                              <TableCell
-                                className="border-2 border-black"
-                                align="left"
-                              >
-                                {!isLoading && isAdmin ? (
-                                  <Button
-                                    type="button"
-                                    size={"sm"}
-                                    className=" hover:text-green-400"
-                                    onClick={() => {
-                                      openEdit(!editMemo);
-                                      setEditMemoId(memo.memoNo);
-                                    }}
-                                  >
-                                    <FilePenLine width={12} height={12} />
-                                  </Button>
-                                ) : (
-                                  <p className="text-[12px]">...admin</p>
-                                )}
-                              </TableCell>
-                            </TableRow>
-                          ))}
-                      </TableBody>
-                    ) : (
-                      <div className="text-md font-medium p-5">
-                        No Memo Found
-                      </div>
-                    )}
-                  </Table>
-                </TableContainer>
-              }
-              <TablePagination
-                rowsPerPageOptions={[6, 10, 25]}
-                component="div"
-                count={filteredData.length}
-                rowsPerPage={rowsPerPage}
-                page={page}
-                onPageChange={handlePageChange}
-                onRowsPerPageChange={handleRowsPerPageChange}
-              />
-            </div>
+                              <FilePenLine className="w-3.5 h-3.5" />
+                            </Button>
+                          </td>
+                        )}
+                      </tr>
+                    ))
+                ) : (
+                  <tr>
+                    <td
+                      colSpan={header.length}
+                      className="py-8 text-center text-slate-500"
+                    >
+                      No Memo Found
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
           </div>
-        </Suspense>
-      )}
-    </ScrollArea>
+
+          <TablePagination
+            rowsPerPageOptions={[8, 15, 25]}
+            component="div"
+            count={filteredData.length}
+            rowsPerPage={rowsPerPage}
+            page={page}
+            onPageChange={(_e, newPage) => setPage(newPage)}
+            onRowsPerPageChange={(e) => {
+              setRowsPerPage(parseInt(e.target.value, 10));
+              setPage(0);
+            }}
+          />
+        </div>
+      </div>
+    </Suspense>
   );
 };
 

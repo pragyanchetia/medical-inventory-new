@@ -75,7 +75,7 @@ model Vendor_master {
   vendor_name String @unique
 
   address  String
-  phone_no Int
+  phone_no String
   email    String?
   dl_no    String @unique
   gstin    String @unique
@@ -116,7 +116,7 @@ model Memo_master {
   memoDate       String
   patient_name   String
   doctor_name    String
-  contact        Int
+  contact        String
   diagnostics    String?
   address        String?
   transaction_id String?
@@ -161,10 +161,44 @@ model Memo_prices {
 model User {
   userId String @id @default(cuid())
 
+  loginId  String  @unique
+  name     String?
+  phone    String?
   role     String
-  username String @unique
   password String
+  isActive Boolean @default(true)
+
+  shop Shop?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+}
+
+model Shop {
+  shopId String @id @default(cuid())
+
+  shop_name       String
+  owner_name      String
+  gstin           String  @unique
+  dl_no           String  @unique
+  address         String
+  primary_phone   String
+  alternate_phone String?
+  email           String?
+
+  adminId String @unique
+  admin   User   @relation(fields: [adminId], references: [userId], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model RegistrationOtp {
+  otpId       String   @id @default(cuid())
+  phone       String
+  otpHash     String
+  payloadJson String
+  attempts    Int      @default(0)
+  expiresAt   DateTime
+  createdAt   DateTime @default(now())
 }

@@ -1,5 +1,4 @@
 import express, { Request, Response } from "express";
-import crypto from "crypto";
 import jwt from "jsonwebtoken";
 import bcrypt from "bcryptjs";
 import { prisma } from "../db";
@@ -8,33 +7,9 @@ import {
   isAdmin,
   AuthRequest,
 } from "../middleware/auth";
-import { sendRegistrationOtpSms } from "../services/smsService";
 import { UserRole } from "../shared/types";
 
 const router = express.Router();
-
-const OTP_TTL_MS = 5 * 60 * 1000; // 5 minutes
-const OTP_RESEND_COOLDOWN_MS = 30 * 1000; // 30 seconds
-const MAX_OTP_ATTEMPTS = 5;
-
-type PendingRegistrationPayload = {
-  admId: string;
-  passwordHash: string;
-  shop_name: string;
-  owner_name: string;
-  gstin: string;
-  dl_no: string;
-  address: string;
-  primary_phone: string;
-  alternate_phone: string | null;
-  email: string | null;
-};
-
-function maskPhone(phone: string): string {
-  const digits = phone.replace(/\D/g, "");
-  if (digits.length <= 4) return phone;
-  return `${"*".repeat(Math.max(0, digits.length - 4))}${digits.slice(-4)}`;
-}
 
 function isValidPhone(phone: string): boolean {
   const digits = phone.replace(/\D/g, "");
@@ -91,8 +66,8 @@ router.get("/status", async (_req: Request, res: Response) => {
   }
 });
 
-// Step 1 of Admin Registration: validate Admin + Shop details & send 6-digit OTP to owner phone
-router.post("/admin/register/initiate", async (req: Request, res: Response) => {
+// One-time Admin & Shop registration (direct registration without OTP)
+router.post("/admin/register", async (req: Request, res: Response) => {
   try {
     const existingAdminCount = await prisma.user.count({
       where: { role: "admin" },
@@ -183,224 +158,7 @@ router.post("/admin/register/initiate", async (req: Request, res: Response) => {
       });
     }
 
-    const otp = crypto.randomInt(100000, 1000000).toString();
-    const [passwordHash, otpHash] = await Promise.all([
-      bcrypt.hash(password, 10),
-      bcrypt.hash(otp, 10),
-    ]);
-
-    const payload: PendingRegistrationPayload = {
-      admId,
-      passwordHash,
-      shop_name,
-      owner_name,
-      gstin,
-      dl_no,
-      address,
-      primary_phone,
-      alternate_phone,
-      email,
-    };
-
-    // Clear stale OTP sessions before creating the new pending session
-    await prisma.registrationOtp.deleteMany({
-      where: { expiresAt: { lt: new Date() } },
-    });
-
-    const smsResult = await sendRegistrationOtpSms(primary_phone, otp, shop_name);
-
-    const otpSession = await prisma.registrationOtp.create({
-      data: {
-        phone: primary_phone,
-        otpHash,
-        payloadJson: JSON.stringify(payload),
-        expiresAt: new Date(Date.now() + OTP_TTL_MS),
-      },
-    });
-
-    res.status(200).json({
-      registrationSessionId: otpSession.otpId,
-      maskedPhone: maskPhone(primary_phone),
-      deliveryProvider: smsResult.provider,
-      otpLogPath: smsResult.otpLogPath,
-      expiresInSeconds: OTP_TTL_MS / 1000,
-      message:
-        smsResult.provider === "console"
-          ? `OTP generated for ${maskPhone(primary_phone)}. Check logs/latest-otp.txt or terminal.`
-          : `OTP sent to owner number ${maskPhone(primary_phone)}.`,
-    });
-  } catch (error: any) {
-    console.error("Admin registration initiation failed:", error);
-    res.status(500).json({
-      message: error?.message || "Failed to initiate OTP verification.",
-    });
-  }
-});
-
-// Resend registration OTP to shop owner phone
-router.post("/admin/register/resend", async (req: Request, res: Response) => {
-  try {
-    const existingAdminCount = await prisma.user.count({
-      where: { role: "admin" },
-    });
-    if (existingAdminCount > 0) {
-      return res.status(403).json({
-        message: "Admin is already registered.",
-      });
-    }
-
-    const registrationSessionId = String(
-      req.body?.registrationSessionId || ""
-    ).trim();
-    if (!registrationSessionId) {
-      return res.status(400).json({ message: "Missing registration session." });
-    }
-
-    const session = await prisma.registrationOtp.findUnique({
-      where: { otpId: registrationSessionId },
-    });
-
-    if (!session) {
-      return res.status(404).json({
-        message: "Registration session not found. Please submit details again.",
-      });
-    }
-
-    const elapsedMs = Date.now() - new Date(session.createdAt).getTime();
-    if (elapsedMs < OTP_RESEND_COOLDOWN_MS) {
-      const waitSec = Math.ceil((OTP_RESEND_COOLDOWN_MS - elapsedMs) / 1000);
-      return res.status(429).json({
-        message: `Please wait ${waitSec}s before requesting another OTP.`,
-      });
-    }
-
-    let payload: PendingRegistrationPayload;
-    try {
-      payload = JSON.parse(session.payloadJson);
-    } catch {
-      await prisma.registrationOtp.delete({
-        where: { otpId: registrationSessionId },
-      });
-      return res.status(400).json({
-        message: "Registration session data is corrupted. Please start again.",
-      });
-    }
-    const otp = crypto.randomInt(100000, 1000000).toString();
-    const otpHash = await bcrypt.hash(otp, 10);
-
-    const smsResult = await sendRegistrationOtpSms(
-      payload.primary_phone,
-      otp,
-      payload.shop_name
-    );
-
-    await prisma.registrationOtp.update({
-      where: { otpId: registrationSessionId },
-      data: {
-        otpHash,
-        attempts: 0,
-        createdAt: new Date(),
-        expiresAt: new Date(Date.now() + OTP_TTL_MS),
-      },
-    });
-
-    res.status(200).json({
-      maskedPhone: maskPhone(payload.primary_phone),
-      deliveryProvider: smsResult.provider,
-      otpLogPath: smsResult.otpLogPath,
-      expiresInSeconds: OTP_TTL_MS / 1000,
-      message:
-        smsResult.provider === "console"
-          ? `New OTP generated for ${maskPhone(payload.primary_phone)}. Check logs/latest-otp.txt or terminal.`
-          : `New OTP sent to ${maskPhone(payload.primary_phone)}.`,
-    });
-  } catch (error: any) {
-    console.error("Admin OTP resend failed:", error);
-    res.status(500).json({
-      message: error?.message || "Failed to resend OTP.",
-    });
-  }
-});
-
-// Step 2 of Admin Registration: verify OTP & atomically persist Admin + Shop
-router.post("/admin/register/verify", async (req: Request, res: Response) => {
-  try {
-    const existingAdminCount = await prisma.user.count({
-      where: { role: "admin" },
-    });
-    if (existingAdminCount > 0) {
-      return res.status(403).json({
-        message: "An Admin account is already registered for this shop.",
-      });
-    }
-
-    const registrationSessionId = String(
-      req.body?.registrationSessionId || ""
-    ).trim();
-    const otp = String(req.body?.otp || "").trim();
-
-    if (!registrationSessionId || !/^\d{6}$/.test(otp)) {
-      return res.status(400).json({
-        message: "Please enter the valid 6-digit OTP.",
-      });
-    }
-
-    const session = await prisma.registrationOtp.findUnique({
-      where: { otpId: registrationSessionId },
-    });
-
-    if (!session) {
-      return res.status(404).json({
-        message: "Registration session expired or not found. Please start again.",
-      });
-    }
-
-    if (new Date() > new Date(session.expiresAt)) {
-      await prisma.registrationOtp.delete({
-        where: { otpId: registrationSessionId },
-      });
-      return res.status(410).json({
-        message: "OTP has expired. Please resend OTP or restart registration.",
-      });
-    }
-
-    if (session.attempts >= MAX_OTP_ATTEMPTS) {
-      await prisma.registrationOtp.delete({
-        where: { otpId: registrationSessionId },
-      });
-      return res.status(429).json({
-        message:
-          "Maximum OTP verification attempts exceeded. Please restart registration.",
-      });
-    }
-
-    const isOtpValid = await bcrypt.compare(otp, session.otpHash);
-    if (!isOtpValid) {
-      const nextAttempts = session.attempts + 1;
-      await prisma.registrationOtp.update({
-        where: { otpId: registrationSessionId },
-        data: { attempts: nextAttempts },
-      });
-      const remaining = Math.max(0, MAX_OTP_ATTEMPTS - nextAttempts);
-      return res.status(400).json({
-        message:
-          remaining > 0
-            ? `Incorrect OTP. ${remaining} attempt${remaining === 1 ? "" : "s"} remaining.`
-            : "Incorrect OTP. Maximum attempts reached; please restart registration.",
-      });
-    }
-
-    let payload: PendingRegistrationPayload;
-    try {
-      payload = JSON.parse(session.payloadJson);
-    } catch {
-      await prisma.registrationOtp.delete({
-        where: { otpId: registrationSessionId },
-      });
-      return res.status(400).json({
-        message: "Registration session data is corrupted. Please start again.",
-      });
-    }
+    const passwordHash = await bcrypt.hash(password, 10);
 
     const { adminUser, shop } = await prisma.$transaction(async (tx) => {
       const countInsideTx = await tx.user.count({ where: { role: "admin" } });
@@ -410,30 +168,28 @@ router.post("/admin/register/verify", async (req: Request, res: Response) => {
 
       const createdAdmin = await tx.user.create({
         data: {
-          loginId: payload.admId,
-          name: payload.owner_name,
-          phone: payload.primary_phone,
+          loginId: admId,
+          name: owner_name,
+          phone: primary_phone,
           role: "admin",
-          password: payload.passwordHash,
+          password: passwordHash,
           isActive: true,
         },
       });
 
       const createdShop = await tx.shop.create({
         data: {
-          shop_name: payload.shop_name,
-          owner_name: payload.owner_name,
-          gstin: payload.gstin,
-          dl_no: payload.dl_no,
-          address: payload.address,
-          primary_phone: payload.primary_phone,
-          alternate_phone: payload.alternate_phone,
-          email: payload.email,
+          shop_name,
+          owner_name,
+          gstin,
+          dl_no,
+          address,
+          primary_phone,
+          alternate_phone,
+          email,
           adminId: createdAdmin.userId,
         },
       });
-
-      await tx.registrationOtp.deleteMany({});
 
       return { adminUser: createdAdmin, shop: createdShop };
     });
@@ -451,7 +207,7 @@ router.post("/admin/register/verify", async (req: Request, res: Response) => {
         isActive: adminUser.isActive,
       },
       shop,
-      message: "OTP verified! Admin and Shop registered successfully.",
+      message: "Admin and Shop registered successfully!",
     });
   } catch (error: any) {
     if (error?.code === "P2002") {
@@ -459,7 +215,7 @@ router.post("/admin/register/verify", async (req: Request, res: Response) => {
         message: "Admin ID, GSTIN, or Drug License No. is already registered.",
       });
     }
-    console.error("Admin OTP verification error:", error);
+    console.error("Admin registration error:", error);
     res.status(500).json({
       message: error?.message || "Failed to complete Admin registration.",
     });

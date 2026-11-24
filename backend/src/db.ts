@@ -169,15 +169,6 @@ const SCHEMA_STATEMENTS = [
   `CREATE UNIQUE INDEX IF NOT EXISTS "Shop_gstin_key" ON "Shop"("gstin");`,
   `CREATE UNIQUE INDEX IF NOT EXISTS "Shop_dl_no_key" ON "Shop"("dl_no");`,
   `CREATE UNIQUE INDEX IF NOT EXISTS "Shop_adminId_key" ON "Shop"("adminId");`,
-  `CREATE TABLE IF NOT EXISTS "RegistrationOtp" (
-    "otpId" TEXT NOT NULL PRIMARY KEY,
-    "phone" TEXT NOT NULL,
-    "otpHash" TEXT NOT NULL,
-    "payloadJson" TEXT NOT NULL,
-    "attempts" INTEGER NOT NULL DEFAULT 0,
-    "expiresAt" DATETIME NOT NULL,
-    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
-  );`,
 ];
 
 export async function ensureDatabaseSchema(): Promise<void> {

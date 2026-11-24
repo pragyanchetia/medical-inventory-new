@@ -1,23 +1,13 @@
 # Medical Store RMS — Retail & Inventory Management Suite
 
-A full-stack desktop application for pharmacy retail, wholesale purchase invoicing, batch-level inventory tracking, customer memo billing, and local SQLite backup/restore — packaged as a standalone Windows desktop installer with **Tauri v2**, **Next.js 14**, **Express**, and **Prisma (SQLite)**.
-
----
-
-## Download (Windows Installer)
-
-Download and run the pre-built Windows x64 installer directly from this repository:
-
-- **[Medical-Store-RMS-1.0.0-x64-setup.exe](./releases/Medical-Store-RMS-1.0.0-x64-setup.exe)** (NSIS x64 Setup, ~29 MB)
-
-> No external Node.js, database server, or runtime installation is required. The installer bundles the UI, a self-contained Node.js SEA backend sidecar, and a pristine SQLite template database.
+A full-stack desktop application for pharmacy retail, wholesale purchase invoicing, batch-level inventory tracking, and customer memo billing — packaged as a standalone Windows desktop app with **Tauri v2**, **Next.js 14**, **Express**, and **Prisma (SQLite)**.
 
 ---
 
 ## Key Features
 
 - **Role-Based Access Control (Admin & Employer)**
-  - One-time **Shop & Admin registration** with 6-digit OTP verification.
+  - One-time **Shop & Admin registration** with shop details, Admin ID (`admId`), and password.
   - Admin can create, enable/disable, reset passwords for, and delete **Employer (`empId`)** accounts, as well as edit shop details (GSTIN, D.L. No., address, contacts).
 - **Inventory & Batch Management**
   - Track medicines by batch number, expiry date, rack/location, HSN code, pack, manufacturer, MRP, purchase rate, GST %, and discount %.
@@ -33,9 +23,6 @@ Download and run the pre-built Windows x64 installer directly from this reposito
   - Admin memo editing (within a 10-day window) with automatic inventory stock delta reconciliation and printable customer receipts.
 - **Searchable Data Tables & CSV Export**
   - Dedicated views for Inventory, Wholesalers, Purchases, Sells (with top-selling summary), and Memos, with multi-field filtering, pagination, and one-click CSV export.
-- **Safe Database Backup & Restore**
-  - Admin-only `.db` backup download and restore.
-  - Validates SQLite file headers, clears stale WAL/SHM files, verifies schema integrity, and automatically rolls back to the previous database if restore fails.
 
 ---
 
@@ -53,8 +40,7 @@ On first launch, the desktop app initializes writable folders under `%APPDATA%\c
 
 - `database\shop.db` — Local SQLite database (bootstrapped from the bundled empty `template.db`)
 - `config\jwt-secret.key` — Per-installation persistent JWT signing secret
-- `config\.env` — Optional SMS provider configuration (`SMS_PROVIDER`, `TWILIO_*`, or `FAST2SMS_API_KEY`)
-- `logs\latest-otp.txt` — Local OTP code file when registering Admin without an external SMS gateway
+- `config\.env` — Optional environment configuration
 - `logs\backend.log` — Backend sidecar stdout/stderr logs
 
 ---
@@ -118,10 +104,6 @@ Generated artifacts:
 - `src-tauri/target/release/medical-store-rms.exe`
 - `src-tauri/target/release/bundle/nsis/Medical Store RMS_1.0.0_x64-setup.exe`
 - `src-tauri/target/release/bundle/msi/Medical Store RMS_1.0.0_x64_en-US.msi`
-
-### Automated GitHub Actions Release
-
-Pushing a version tag (e.g., `v1.0.0`) or manually triggering [release-desktop.yml](./.github/workflows/release-desktop.yml) automatically builds and uploads both the NSIS `.exe` and `.msi` Windows installers as workflow artifacts.
 
 ---
 

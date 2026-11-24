@@ -15,10 +15,8 @@ export const DB_FILE_PATH = IS_DESKTOP_RUNTIME
   ? path.join(DATA_DIR, "database", "shop.db")
   : path.join(DATA_DIR, "prisma", "dev.db");
 
-export const UPLOADS_DIR = path.join(DATA_DIR, "uploads");
 export const CONFIG_DIR = path.join(DATA_DIR, "config");
 export const LOGS_DIR = path.join(DATA_DIR, "logs");
-export const OTP_LOG_PATH = path.join(LOGS_DIR, "latest-otp.txt");
 
 function resolveBundledFile(relativeSubpath: string): string | null {
   const execDir = path.dirname(process.execPath);
@@ -46,7 +44,6 @@ export function ensureRuntimeEnvironment(): void {
   // 1. Ensure writable directories exist
   for (const dir of [
     path.dirname(DB_FILE_PATH),
-    UPLOADS_DIR,
     CONFIG_DIR,
     LOGS_DIR,
   ]) {

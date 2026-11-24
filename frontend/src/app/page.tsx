@@ -25,17 +25,12 @@ const AddVendor = dynamic(() => import("@/components/blocks/add-vendor"), {
 const DataTables = dynamic(() => import("../components/blocks/tables"), {
   loading: () => <Loader />,
 });
-const BackupSettings = dynamic(
-  () => import("@/components/blocks/backup-settings"),
-  { loading: () => <Loader /> }
-);
 const ManageEmployers = dynamic(
   () => import("@/components/blocks/manage-employers"),
   { loading: () => <Loader /> }
 );
 
 const ADMIN_ONLY_VIEWS = new Set<string>([
-  componentType.backup,
   componentType.employers,
 ]);
 
@@ -96,8 +91,6 @@ export default function Home() {
           <DataTables />
         ) : isAdmin && formComponent === componentType.employers ? (
           <ManageEmployers />
-        ) : isAdmin && formComponent === componentType.backup ? (
-          <BackupSettings />
         ) : (
           <CreateInvoice />
         )}

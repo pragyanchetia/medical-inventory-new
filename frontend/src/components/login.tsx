@@ -7,12 +7,8 @@ import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import {
   ArrowLeft,
-  CheckCircle2,
   Eye,
   EyeOff,
-  HardDriveUpload,
-  KeyRound,
-  RefreshCw,
   ShieldCheck,
   UserCog,
   Users,
@@ -23,8 +19,7 @@ type AuthScreen =
   | "select-role"
   | "admin-login"
   | "employer-login"
-  | "admin-register"
-  | "admin-otp";
+  | "admin-register";
 
 const initialRegForm = {
   admId: "",
@@ -58,17 +53,6 @@ const Login = () => {
   const [regForm, setRegForm] = useState(initialRegForm);
   const [showRegPassword, setShowRegPassword] = useState<boolean>(false);
 
-  const [registrationSessionId, setRegistrationSessionId] =
-    useState<string>("");
-  const [maskedPhone, setMaskedPhone] = useState<string>("");
-  const [deliveryProvider, setDeliveryProvider] = useState<string>("");
-  const [otpLogPath, setOtpLogPath] = useState<string>("");
-  const [otpCode, setOtpCode] = useState<string>("");
-  const [otpExpiresIn, setOtpExpiresIn] = useState<number>(0);
-  const [resendCooldown, setResendCooldown] = useState<number>(0);
-
-  const [file, setFile] = useState<File | null>(null);
-
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string>("");
   const [successMsg, setSuccessMsg] = useState<string>("");
@@ -88,6 +72,10 @@ const Login = () => {
     } catch (err: any) {
       if (err?.response?.status === 404) {
         setDbMissing(true);
+        setErrorMsg(
+          err?.response?.data?.message ||
+            "Database is missing or inaccessible."
+        );
       }
     } finally {
       setStatusLoading(false);
@@ -97,23 +85,6 @@ const Login = () => {
   useEffect(() => {
     fetchSystemStatus();
   }, [fetchSystemStatus]);
-
-  useEffect(() => {
-    if (screen !== "admin-otp") return;
-    const interval = setInterval(() => {
-      setOtpExpiresIn((prev) => (prev > 0 ? prev - 1 : 0));
-      setResendCooldown((prev) => (prev > 0 ? prev - 1 : 0));
-    }, 1000);
-    return () => clearInterval(interval);
-  }, [screen]);
-
-  const formatCountdown = (sec: number) => {
-    const m = Math.floor(sec / 60)
-      .toString()
-      .padStart(2, "0");
-    const s = (sec % 60).toString().padStart(2, "0");
-    return `${m}:${s}`;
-  };
 
   const switchScreen = (next: AuthScreen) => {
     clearFeedback();
@@ -156,7 +127,7 @@ const Login = () => {
     setRegForm((prev) => ({ ...prev, [name]: value }));
   };
 
-  const handleInitiateRegistration = async (e: React.FormEvent) => {
+  const handleRegisterAdmin = async (e: React.FormEvent) => {
     e.preventDefault();
     clearFeedback();
 
@@ -171,100 +142,12 @@ const Login = () => {
 
     setIsSubmitting(true);
     try {
-      const res = await server.post(
-        "/userRoute/admin/register/initiate",
-        regForm
-      );
-      setRegistrationSessionId(res.data.registrationSessionId);
-      setMaskedPhone(res.data.maskedPhone);
-      setDeliveryProvider(res.data.deliveryProvider || "");
-      setOtpLogPath(res.data.otpLogPath || "");
-      setOtpExpiresIn(res.data.expiresInSeconds || 300);
-      setResendCooldown(30);
-      setOtpCode("");
-      setSuccessMsg(res.data.message);
-      setScreen("admin-otp");
-    } catch (error: any) {
-      setErrorMsg(
-        error?.response?.data?.message ||
-          "Failed to initiate OTP registration."
-      );
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  const handleVerifyOtp = async (e: React.FormEvent) => {
-    e.preventDefault();
-    clearFeedback();
-
-    if (!/^\d{6}$/.test(otpCode.trim())) {
-      setErrorMsg("Please enter a valid 6-digit numeric OTP.");
-      return;
-    }
-
-    setIsSubmitting(true);
-    try {
-      const res = await server.post("/userRoute/admin/register/verify", {
-        registrationSessionId,
-        otp: otpCode.trim(),
-      });
+      const res = await server.post("/userRoute/admin/register", regForm);
       setSuccessMsg(res.data.message || "Registration complete!");
       completeAuth(res.data.token, res.data.user, res.data.shop || null);
     } catch (error: any) {
       setErrorMsg(
-        error?.response?.data?.message || "OTP verification failed."
-      );
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  const handleResendOtp = async () => {
-    if (resendCooldown > 0 || isSubmitting) return;
-    clearFeedback();
-    setIsSubmitting(true);
-    try {
-      const res = await server.post("/userRoute/admin/register/resend", {
-        registrationSessionId,
-      });
-      setOtpExpiresIn(res.data.expiresInSeconds || 300);
-      setResendCooldown(30);
-      setDeliveryProvider(res.data.deliveryProvider || deliveryProvider);
-      if (res.data.otpLogPath) {
-        setOtpLogPath(res.data.otpLogPath);
-      }
-      setSuccessMsg(res.data.message || "A new OTP has been sent.");
-    } catch (error: any) {
-      setErrorMsg(error?.response?.data?.message || "Failed to resend OTP.");
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  const handleUploadBackup = async () => {
-    clearFeedback();
-    if (!file) {
-      setErrorMsg("Please select a .db backup file first.");
-      return;
-    }
-    const formData = new FormData();
-    formData.append("backup", file);
-    setIsSubmitting(true);
-    try {
-      const response = await server.post(
-        "/backupRoute/upload-backup",
-        formData,
-        {
-          headers: { "Content-Type": "multipart/form-data" },
-        }
-      );
-      setSuccessMsg(response.data.message || "Backup restored!");
-      setFile(null);
-      await fetchSystemStatus();
-    } catch (error: any) {
-      setErrorMsg(
-        error?.response?.data?.message || "Error uploading the backup!"
+        error?.response?.data?.message || "Failed to register Admin account."
       );
     } finally {
       setIsSubmitting(false);
@@ -450,7 +333,7 @@ const Login = () => {
                   }}
                   className="w-full"
                 >
-                  Register Shop &amp; Admin (OTP)
+                  Register Shop &amp; Admin
                 </Button>
               </div>
             )}
@@ -550,7 +433,7 @@ const Login = () => {
             </h2>
           </div>
 
-          <form onSubmit={handleInitiateRegistration} className="p-5 space-y-5">
+          <form onSubmit={handleRegisterAdmin} className="p-5 space-y-5">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div className="space-y-1">
                 <label className="text-xs font-semibold">
@@ -617,7 +500,7 @@ const Login = () => {
 
               <div className="space-y-1">
                 <label className="text-xs font-semibold">
-                  Owner Mobile No. (for OTP) *
+                  Owner Mobile No. *
                 </label>
                 <Input
                   name="primary_phone"
@@ -722,137 +605,12 @@ const Login = () => {
               </Button>
               <Button type="submit" disabled={isSubmitting}>
                 <ShieldCheck className="w-4 h-4 mr-1.5" />
-                {isSubmitting ? "Sending OTP..." : "Register & Send OTP"}
+                {isSubmitting ? "Registering..." : "Register Admin"}
               </Button>
             </div>
           </form>
         </div>
       )}
-
-      {/* STEP 4: OTP VERIFICATION */}
-      {screen === "admin-otp" && (
-        <div className="w-full max-w-sm bg-white border border-slate-300 shadow-md rounded-lg overflow-hidden">
-          <div className="bg-[#405D72] text-[#efefef] px-4 py-3 flex items-center gap-2.5">
-            <button
-              type="button"
-              onClick={() => {
-                clearFeedback();
-                setScreen("admin-register");
-              }}
-              className="p-1 rounded hover:bg-white/15"
-            >
-              <ArrowLeft className="w-4 h-4" />
-            </button>
-            <h2 className="text-base font-semibold">Verify Registration OTP</h2>
-          </div>
-
-          <form onSubmit={handleVerifyOtp} className="p-5 space-y-4">
-            <div className="p-3 rounded bg-slate-100 border border-slate-300 text-xs space-y-1">
-              <p>
-                Enter the 6-digit OTP sent to{" "}
-                <strong className="font-mono">{maskedPhone}</strong>.
-              </p>
-              <div className="flex items-center justify-between pt-0.5 text-slate-600">
-                <span>
-                  Admin: <strong>{regForm.admId}</strong>
-                </span>
-                <span className="font-mono font-semibold">
-                  {formatCountdown(otpExpiresIn)}
-                </span>
-              </div>
-            </div>
-
-            {deliveryProvider === "console" && (
-              <div className="p-2.5 rounded bg-sky-50 border border-sky-300 text-xs text-sky-950 break-all">
-                <strong>Local OTP Mode:</strong> Check{" "}
-                <code>{otpLogPath || "logs/latest-otp.txt"}</code> for the
-                6-digit OTP.
-              </div>
-            )}
-
-            <div className="space-y-1">
-              <label className="text-xs font-semibold flex items-center gap-1.5">
-                <KeyRound className="w-3.5 h-3.5" />
-                <span>6-Digit OTP</span>
-              </label>
-              <Input
-                type="text"
-                inputMode="numeric"
-                maxLength={6}
-                placeholder="000000"
-                value={otpCode}
-                onChange={(e) =>
-                  setOtpCode(e.target.value.replace(/\D/g, "").slice(0, 6))
-                }
-                className="text-center tracking-[0.4em] font-mono text-base font-bold"
-                required
-                autoFocus
-              />
-            </div>
-
-            <Button
-              type="submit"
-              disabled={isSubmitting || otpExpiresIn === 0}
-              className="w-full"
-            >
-              <CheckCircle2 className="w-4 h-4 mr-1.5" />
-              {isSubmitting ? "Verifying..." : "Verify & Register"}
-            </Button>
-
-            <div className="flex items-center justify-between text-xs pt-1">
-              <button
-                type="button"
-                onClick={() => {
-                  clearFeedback();
-                  setScreen("admin-register");
-                }}
-                className="text-slate-600 hover:underline"
-              >
-                Edit details
-              </button>
-              <button
-                type="button"
-                disabled={resendCooldown > 0 || isSubmitting}
-                onClick={handleResendOtp}
-                className="inline-flex items-center gap-1 font-semibold text-[#405D72] disabled:text-slate-400 hover:underline"
-              >
-                <RefreshCw className="w-3 h-3" />
-                {resendCooldown > 0
-                  ? `Resend (${resendCooldown}s)`
-                  : "Resend OTP"}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {/* RESTORE BACKUP BOX (on initial screen before registration or if DB missing) */}
-      {(dbMissing || (!statusLoading && !adminRegistered)) &&
-        screen === "select-role" && (
-          <div className="w-full max-w-lg mt-4 p-4 bg-white border border-slate-300 shadow-sm rounded-lg">
-            <h3 className="text-xs font-bold uppercase text-slate-700 mb-2">
-              {dbMissing ? "Database Missing — Restore Backup" : "Get Backup"}
-            </h3>
-            <div className="flex flex-col sm:flex-row gap-2">
-              <Input
-                type="file"
-                accept=".db,.sqlite,.sqlite3"
-                onChange={(e) =>
-                  setFile(e.target.files ? e.target.files[0] : null)
-                }
-              />
-              <Button
-                type="button"
-                disabled={isSubmitting}
-                onClick={handleUploadBackup}
-                className="shrink-0"
-              >
-                <HardDriveUpload className="w-4 h-4 mr-1.5" />
-                Backup
-              </Button>
-            </div>
-          </div>
-        )}
     </div>
   );
 };

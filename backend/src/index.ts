@@ -9,7 +9,6 @@ ensureRuntimeEnvironment();
 import express, { NextFunction, Request, Response } from "express";
 import cors, { CorsOptions } from "cors";
 import fs from "fs";
-import multer from "multer";
 import { DB_FILE_PATH, ensureDatabaseSchema, prisma } from "./db";
 
 import tableRoute from "./routes/tableRoute";
@@ -17,7 +16,6 @@ import memoRoute from "./routes/memoRoute";
 import userRoute from "./routes/userRoute";
 import invoiceRoute from "./routes/invoiceRoute";
 import vendorRoute from "./routes/vendorRoute";
-import backupRoute from "./routes/backupRoute";
 
 const app = express();
 app.use(express.json({ limit: "10mb" }));
@@ -65,7 +63,7 @@ const checkDatabase = (_req: Request, res: Response, next: NextFunction) => {
     console.error(`Database file not found at ${DB_FILE_PATH}!`);
     return res
       .status(404)
-      .json({ message: "Database is missing or inaccessible! Upload Backup!" });
+      .json({ message: "Database is missing or inaccessible." });
   }
   next();
 };
@@ -75,25 +73,16 @@ app.use("/api/invoiceRoute", checkDatabase, invoiceRoute);
 app.use("/api/vendorRoute", checkDatabase, vendorRoute);
 app.use("/api/tableRoute", checkDatabase, tableRoute);
 app.use("/api/memoRoute", checkDatabase, memoRoute);
-app.use("/api/backupRoute", backupRoute);
 
 // 404 handler for unknown API routes
 app.use((_req: Request, res: Response) => {
   res.status(404).json({ message: "Requested API endpoint not found." });
 });
 
-// Global Express error handler (malformed JSON, CORS errors, multer errors, unexpected errors)
+// Global Express error handler (malformed JSON, CORS errors, unexpected errors)
 app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
   if (res.headersSent) {
     return;
-  }
-
-  if (err instanceof multer.MulterError) {
-    const msg =
-      err.code === "LIMIT_FILE_SIZE"
-        ? "Uploaded file is too large (maximum 100 MB)."
-        : `File upload error: ${err.message}`;
-    return res.status(400).json({ message: msg });
   }
 
   if (err?.type === "entity.parse.failed" || err instanceof SyntaxError) {

@@ -33,7 +33,6 @@ const Navbar = ({ formComponent, handleComponentChange }: NavbarProps) => {
     },
     { header: "Tables", type: componentType.tables, adminOnly: false },
     { header: "Employers", type: componentType.employers, adminOnly: true },
-    { header: "Backup", type: componentType.backup, adminOnly: true },
   ].filter((item) => !item.adminOnly || isAdmin);
 
   return (

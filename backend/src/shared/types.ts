@@ -245,7 +245,6 @@ export enum componentType {
   vendorForm = "vendorForm",
   tables = "tables",
   employers = "employers",
-  backup = "backup",
 }
 
 export enum tableTypes {

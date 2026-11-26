@@ -1,194 +1,269 @@
 generator client {
-  provider = "prisma-client-js" 
+  provider = "prisma-client-js"
 }
 
 datasource db {
   provider = "sqlite"
-  url      =  "file:./dev.db"
-}
-
-model Inventory {
-  medicineId String @id @default(cuid())
-
-  medicine_name String  @unique
-  medicine_type String  @default("NULL")
-  pack          String
-  mfgBy         String
-  hsnCode       Int?
-  mkdBy         String?
-
-  total_stock Int
-
-  medicine_batches Batches[]
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-}
-
-model Batches {
-  batchId String @id @default(cuid())
-  batchNo String @unique
-
-  quantity Int
-  mrp      Float
-  rate     Float
-  gst      Float
-  discount Float
-
-  location String
-
-  total_amount Float
-  net_pricing  Float
-
-  expiry String
-
-  medicineId      String
-  batchToMedicine Inventory @relation(fields: [medicineId], references: [medicineId], onDelete: Cascade)
- 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-}
-
-model Invoice_master {
-  invoiceMasterId String @id @default(cuid())
-
-  invoice_date String
-  invoice_No   String @unique
-
-  gross_amount   Float
-  total_discount Float
-  total_gst      Float
-  grand_total    Float
-  added_stock    Int
-
-  vendorMasterId  String
-  invoiceToVendor Vendor_master @relation(fields: [vendorMasterId], references: [vendorMasterId])
-
-  invoice_prices Invoice_prices[]
-
-  updatedAt DateTime @updatedAt
-}
-
-model Vendor_master {
-  vendorMasterId String @id
-
-  vendor_name String @unique
-
-  address  String
-  phone_no String
-  email    String?
-  dl_no    String @unique
-  gstin    String @unique
-
-  vendor_invoices Invoice_master[]
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-}
-
-model Invoice_prices {
-  invoicePriceId String @id @default(cuid())
-
-  medicine_name String
-  medicine_type String @default("NULL")
-  batchNo       String
-  quantity      Int
-  mrp           Float
-  rate          Float
-  gst           Float
-  discount      Float
-
-  total_med_amount Float
-
-  expiry String
-
-  invoiceMasterId      String
-  invoicePriceToMaster Invoice_master @relation(fields: [invoiceMasterId], references: [invoiceMasterId], onDelete: Cascade)
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-}
-
-model Memo_master {
-  memoMasterId String @id @default(cuid())
-
-  memoNo         String  @unique
-  memoDate       String
-  patient_name   String
-  doctor_name    String
-  contact        String
-  diagnostics    String?
-  address        String?
-  transaction_id String?
-
-  gross_amount   Float
-  total_discount Float
-  total_gst      Float
-  grand_total    Float
-  total_quantity Int
-
-  memo_prices Memo_prices[]
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-}
-
-model Memo_prices {
-  memoPriceId String @id @default(cuid())
-
-  medicine_name String
-  batchNo       String
-  quantity      Int
-  mrp           Float
-  rate          Float
-  gst           Float
-  discount      Float
-
-  total_price Float
-
-  expiry String
-  pack String
-  hsnCode String?
-  mfgBy String
-
-  memoMasterId      String
-  memoPriceToMaster Memo_master @relation(fields: [memoMasterId], references: [memoMasterId], onDelete: Cascade)
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-}
-
-model User {
-  userId String @id @default(cuid())
-
-  loginId  String  @unique
-  name     String?
-  phone    String?
-  role     String
-  password String
-  isActive Boolean @default(true)
-
-  shop Shop?
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  url      = "file:./dev.db"
 }
 
 model Shop {
-  shopId String @id @default(cuid())
+  id             String   @id @default(cuid())
+  shopName       String
+  ownerName      String
+  gstin          String   @unique
+  dlNo           String   @unique
+  address        String
+  primaryPhone   String
+  alternatePhone String?
+  email          String?
 
-  shop_name       String
-  owner_name      String
-  gstin           String  @unique
-  dl_no           String  @unique
-  address         String
-  primary_phone   String
-  alternate_phone String?
-  email           String?
+  users          User[]
 
-  adminId String @unique
-  admin   User   @relation(fields: [adminId], references: [userId], onDelete: Cascade)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+}
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+model User {
+  id           String   @id @default(cuid())
+  shopId       String
+  shop         Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  loginId      String   @unique
+  name         String?
+  phone        String?
+  role         String   // "admin" | "employer"
+  passwordHash String
+  isActive     Boolean  @default(true)
+
+  purchaseInvoices PurchaseInvoice[]
+  salesMemos       SalesMemo[]
+  stockMovements   StockMovement[]
+
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([shopId])
+}
+
+model Manufacturer {
+  id        String     @id @default(cuid())
+  name      String     @unique
+  medicines Medicine[]
+
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+}
+
+model Medicine {
+  id             String       @id @default(cuid())
+  name           String       @unique
+  category       String?
+  pack           String
+  hsnCode        String?
+  manufacturerId String
+  manufacturer   Manufacturer @relation(fields: [manufacturerId], references: [id], onDelete: Restrict)
+  marketerName   String?
+  isActive       Boolean      @default(true)
+
+  batches        Batch[]
+
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@index([manufacturerId])
+}
+
+model Batch {
+  id          String   @id @default(cuid())
+  medicineId  String
+  medicine    Medicine @relation(fields: [medicineId], references: [id], onDelete: Restrict)
+
+  batchNo     String
+  quantity    Int
+  mrp         Float
+  rate        Float
+  gstPct      Float
+  discountPct Float
+  location    String
+  expiryDate  DateTime
+  isActive    Boolean  @default(true)
+
+  purchaseItems  PurchaseInvoiceItem[]
+  salesItems     SalesMemoItem[]
+  stockMovements StockMovement[]
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([medicineId, batchNo])
+  @@index([medicineId])
+  @@index([expiryDate])
+  @@index([isActive, quantity])
+}
+
+model Vendor {
+  id         String            @id @default(cuid())
+  vendorCode String            @unique
+  name       String            @unique
+  address    String
+  phone      String
+  email      String?
+  dlNo       String            @unique
+  gstin      String            @unique
+  isActive   Boolean           @default(true)
+
+  invoices   PurchaseInvoice[]
+
+  createdAt  DateTime          @default(now())
+  updatedAt  DateTime          @updatedAt
+}
+
+model PurchaseInvoice {
+  id            String                @id @default(cuid())
+  invoiceNo     String                @unique
+  invoiceDate   DateTime
+
+  vendorId      String
+  vendor        Vendor                @relation(fields: [vendorId], references: [id], onDelete: Restrict)
+
+  createdById   String
+  createdBy     User                  @relation(fields: [createdById], references: [id], onDelete: Restrict)
+
+  grossAmount   Float
+  totalDiscount Float
+  totalGst      Float
+  grandTotal    Float
+
+  items         PurchaseInvoiceItem[]
+
+  createdAt     DateTime              @default(now())
+  updatedAt     DateTime              @updatedAt
+
+  @@index([vendorId])
+  @@index([invoiceDate])
+}
+
+model PurchaseInvoiceItem {
+  id                String          @id @default(cuid())
+  purchaseInvoiceId String
+  purchaseInvoice   PurchaseInvoice @relation(fields: [purchaseInvoiceId], references: [id], onDelete: Cascade)
+
+  batchId           String
+  batch             Batch           @relation(fields: [batchId], references: [id], onDelete: Restrict)
+
+  quantity          Int
+  unitMrp           Float
+  unitRate          Float
+  gstPct            Float
+  discountPct       Float
+  lineTotal         Float
+
+  createdAt         DateTime        @default(now())
+
+  @@index([purchaseInvoiceId])
+  @@index([batchId])
+}
+
+model Patient {
+  id        String      @id @default(cuid())
+  name      String
+  phone     String
+  address   String?
+
+  memos     SalesMemo[]
+
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+
+  @@index([phone])
+  @@index([name])
+}
+
+model Doctor {
+  id             String      @id @default(cuid())
+  name           String      @unique
+  specialization String?
+
+  memos          SalesMemo[]
+
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+}
+
+model SalesMemo {
+  id             String          @id @default(cuid())
+  memoNo         String          @unique
+  memoDate       DateTime
+
+  patientId      String
+  patient        Patient         @relation(fields: [patientId], references: [id], onDelete: Restrict)
+
+  doctorId       String
+  doctor         Doctor          @relation(fields: [doctorId], references: [id], onDelete: Restrict)
+
+  createdById    String
+  createdBy      User            @relation(fields: [createdById], references: [id], onDelete: Restrict)
+
+  diagnostics    String?
+  paymentMethod  String          @default("CASH")
+  paymentStatus  String          @default("PAID")
+  transactionRef String?
+
+  grossAmount    Float
+  totalDiscount  Float
+  totalGst       Float
+  grandTotal     Float
+  isActive       Boolean         @default(true)
+
+  items          SalesMemoItem[]
+
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  @@index([memoDate])
+  @@index([patientId])
+  @@index([doctorId])
+}
+
+model SalesMemoItem {
+  id          String    @id @default(cuid())
+  salesMemoId String
+  salesMemo   SalesMemo @relation(fields: [salesMemoId], references: [id], onDelete: Cascade)
+
+  batchId     String
+  batch       Batch     @relation(fields: [batchId], references: [id], onDelete: Restrict)
+
+  quantity    Int
+  unitMrp     Float
+  unitRate    Float
+  gstPct      Float
+  discountPct Float
+  lineTotal   Float
+
+  createdAt   DateTime  @default(now())
+
+  @@index([salesMemoId])
+  @@index([batchId])
+}
+
+model StockMovement {
+  id            String   @id @default(cuid())
+  batchId       String
+  batch         Batch    @relation(fields: [batchId], references: [id], onDelete: Restrict)
+
+  userId        String
+  user          User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  type          String   // "INITIAL" | "PURCHASE" | "SALE" | "SALE_EDIT" | "ADJUSTMENT" | "ARCHIVE"
+  quantityDelta Int
+  balanceAfter  Int
+  referenceType String?  // "PURCHASE_INVOICE" | "SALES_MEMO" | "MANUAL"
+  referenceId   String?
+  note          String?
+
+  createdAt     DateTime @default(now())
+
+  @@index([batchId, createdAt])
+  @@index([referenceType, referenceId])
 }

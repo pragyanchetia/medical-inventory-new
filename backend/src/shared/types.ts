@@ -1,4 +1,5 @@
 export type MedicinesType = {
+  batchId: string;
   batchNo: string;
   quantity: number;
   location: string;
@@ -7,26 +8,28 @@ export type MedicinesType = {
   gst: number;
   discount: number;
   total_amount: number;
+  net_pricing?: number;
   expiry: string;
   batchToMedicine: {
+    medicineId?: string;
     medicine_name: string;
-    medicine_type: "EYE" | "SKIN" | "NULL";
+    medicine_type?: string | null;
     pack: string;
     mfgBy: string;
-    hsnCode?: number;
-    mkdBy?: string;
-    total_stock: number; 
+    hsnCode?: string | null;
+    mkdBy?: string | null;
+    total_stock: number;
   };
 };
 
 export type MedicineInput = {
-  medicineId: string;
+  medicineId?: string;
   medicine_name: string;
-  medicine_type: "EYE" | "SKIN" | "NULL";
+  medicine_type?: string | null;
   pack: string;
   mfgBy: string;
-  hsnCode?: number;
-  mkdBy?: string;
+  hsnCode?: string | number | null;
+  mkdBy?: string | null;
   batchNo: string;
   quantity: number;
   location: string;
@@ -34,16 +37,12 @@ export type MedicineInput = {
   rate: number;
   gst: number;
   discount: number;
-  net_pricing: number;
-  total_amount: number;
   expiry: string;
-  updatedAt: Date;
-  createdAt: Date;
-  invoiceNo: string;
-}; 
+};
 
-export type GetMedicines = { 
-  batchNo: string; 
+export type GetMedicines = {
+  batchId: string;
+  batchNo: string;
   expiry: string;
   memoNo?: string;
   quantity: number;
@@ -56,19 +55,19 @@ export type GetMedicines = {
   total_amount: number;
   total_updated_amount: number;
   batchToMedicine: {
-    medicine_type?: string;
-    mkdBy?: string;
+    medicineId?: string;
+    medicine_type?: string | null;
+    mkdBy?: string | null;
     total_stock?: number;
-    createdAt?: Date;
-    updatedAt?: Date;
     medicine_name?: string;
     pack?: string;
-    hsnCode?: string;
+    hsnCode?: string | null;
     mfgBy?: string;
   };
 };
 
 export type InvoiceMasterType = {
+  invoiceMasterId?: string;
   invoice_date: string | Date;
   vendorMasterId: string;
   invoice_No: string;
@@ -76,11 +75,12 @@ export type InvoiceMasterType = {
   total_gst: number;
   grand_total: number;
   added_stock: number;
-  invoice_prices: InvoicePricesType[];
-  updatedAt: Date;
+  invoice_prices?: InvoicePricesType[];
+  updatedAt?: Date | string;
 };
 
 export type VendorMasterType = {
+  id?: string;
   vendorMasterId: string;
   vendor_name: string;
   address: string;
@@ -89,14 +89,15 @@ export type VendorMasterType = {
   dl_no: string;
   gstin: string;
   vendor_invoices: InvoiceMasterType[] | null;
-  createdAt: Date;
-  updatedAt: Date;
+  createdAt?: Date | string;
+  updatedAt?: Date | string;
 };
 
 export type InvoicePricesType = {
-  invoiceMasterId: string;
+  invoiceMasterId?: string;
+  batchId?: string;
   medicine_name: string;
-  medicine_type: "EYE" | "SKIN" | "NULL";
+  medicine_type?: string | null;
   batchNo: string;
   quantity: number;
   mrp: number;
@@ -105,8 +106,8 @@ export type InvoicePricesType = {
   discount: number;
   expiry: string;
   total_med_amount: number;
-  createdAt: Date;
-  updatedAt: Date;
+  createdAt?: Date | string;
+  updatedAt?: Date | string;
   invoicePriceToMaster: {
     invoice_date: string;
     invoice_No: string;
@@ -129,32 +130,39 @@ export type InvoiceEntry = {
   vendor: string;
   invoice_No: string;
   invoice_date: string;
-  vendorId: string;
+  vendorId?: string;
   invoice_details: InvoicePricesType[];
 };
 
+export type PaymentMethod = "CASH" | "UPI" | "CARD" | "CREDIT";
+export type PaymentStatus = "PAID" | "PARTIAL" | "DUE";
+
 export type MemoMasterType = {
+  memoMasterId?: string;
   memoNo: string;
   patient_name: string;
   doctor_name: string;
   contact: string;
-  diagnostics?: string;
-  address?: string;
-  transaction_id?: string;
+  diagnostics?: string | null;
+  address?: string | null;
+  transaction_id?: string | null;
+  payment_method?: PaymentMethod;
+  payment_status?: PaymentStatus;
   gross_amount: number;
   total_discount: number;
   total_gst: number;
   grand_total: number;
   total_quantity: number;
   memoDate: string;
-  memo_prices: MemoPricesType[];
-  createdAt: Date;
-  updatedAt: Date;
+  memo_prices?: MemoPricesType[];
+  createdAt?: Date | string;
+  updatedAt?: Date | string;
 };
 
 export type MemoPricesType = {
-  memoMasterId: string,
-  medicine_name: string; 
+  memoMasterId?: string;
+  batchId?: string;
+  medicine_name: string;
   batchNo: string;
   quantity: number;
   mrp: number;
@@ -162,46 +170,50 @@ export type MemoPricesType = {
   gst: number;
   discount: number;
   total_price: number;
-  createdAt: Date;
-  updatedAt: Date;
+  createdAt?: Date | string;
+  updatedAt?: Date | string;
   memoPriceToMaster: {
     patient_name?: string;
     buyer_name?: string;
-    address?: string;
+    address?: string | null;
     memoNo?: string;
     memoDate?: string;
     grand_total?: number;
   };
   expiry: string;
   pack: string;
-  hsnCode?: string;
-  hscCode?: string;
-  mfgBy: string
+  hsnCode?: string | null;
+  hscCode?: string | null;
+  mfgBy: string;
 };
 
 export type memoEditInput = {
-  memoMasterId?: string,
+  memoMasterId?: string;
   memoNo?: string;
   memoDate?: string;
   patient_name?: string;
   doctor_name?: string;
-  address?: string;
+  address?: string | null;
   contact?: string;
-  diagnostics?: string;
-  transaction_id?: string;
+  diagnostics?: string | null;
+  transaction_id?: string | null;
+  payment_method?: PaymentMethod;
+  payment_status?: PaymentStatus;
   total_discount?: number;
   total_gst?: number;
   gross_amount?: number;
   grand_total?: number;
   total_quantity?: number;
   memo_prices?: memoPriceInput[];
-}; 
+};
 
 export type memoPriceInput = {
-  memoNo?: string; 
+  batchId?: string;
+  memoNo?: string;
   medicine_name: string;
   batchNo: string;
   quantity: number;
+  availableStock?: number;
   mrp: number;
   discount: number;
   rate: number;
@@ -209,14 +221,28 @@ export type memoPriceInput = {
   total_price: number;
   expiry: string;
   pack: string;
-  hsnCode?: string;
+  hsnCode?: string | null;
   mfgBy: string;
-}
+};
+
+export type StockMovementRecord = {
+  id: string;
+  batchId: string;
+  userId: string;
+  type: string;
+  quantityDelta: number;
+  balanceAfter: number;
+  referenceType?: string | null;
+  referenceId?: string | null;
+  note?: string | null;
+  createdAt: Date | string;
+};
 
 export type UserRole = "admin" | "employer";
 
 export type AuthUser = {
   userId: string;
+  shopId?: string;
   loginId: string;
   name?: string | null;
   phone?: string | null;

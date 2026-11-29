@@ -5,6 +5,7 @@ import { UserRole } from "../shared/types";
 
 export interface AuthTokenPayload {
   userId: string;
+  shopId: string;
   loginId: string;
   role: UserRole;
 }
@@ -37,19 +38,24 @@ async function resolveAuthenticatedUser(
   try {
     decoded = jwt.verify(token, secret);
   } catch {
-    res.status(401).json({ message: "Invalid or expired session. Please log in again." });
+    res
+      .status(401)
+      .json({ message: "Invalid or expired session. Please log in again." });
     return null;
   }
 
   if (!decoded?.userId) {
-    res.status(401).json({ message: "Malformed session token. Please log in again." });
+    res
+      .status(401)
+      .json({ message: "Malformed session token. Please log in again." });
     return null;
   }
 
   const dbUser = await prisma.user.findUnique({
-    where: { userId: decoded.userId },
+    where: { id: decoded.userId },
     select: {
-      userId: true,
+      id: true,
+      shopId: true,
       loginId: true,
       role: true,
       isActive: true,
@@ -67,7 +73,8 @@ async function resolveAuthenticatedUser(
   }
 
   const payload: AuthTokenPayload = {
-    userId: dbUser.userId,
+    userId: dbUser.id,
+    shopId: dbUser.shopId,
     loginId: dbUser.loginId,
     role: dbUser.role as UserRole,
   };

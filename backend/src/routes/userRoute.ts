@@ -20,14 +20,69 @@ function isValidId(id: string): boolean {
   return /^[A-Za-z0-9_.-]{3,32}$/.test(id);
 }
 
-function signUserToken(user: { userId: string; loginId: string; role: string }) {
+function serializeShop(shop: {
+  id: string;
+  shopName: string;
+  ownerName: string;
+  gstin: string;
+  dlNo: string;
+  address: string;
+  primaryPhone: string;
+  alternatePhone: string | null;
+  email: string | null;
+} | null) {
+  if (!shop) return null;
+  return {
+    shopId: shop.id,
+    shop_name: shop.shopName,
+    owner_name: shop.ownerName,
+    gstin: shop.gstin,
+    dl_no: shop.dlNo,
+    address: shop.address,
+    primary_phone: shop.primaryPhone,
+    alternate_phone: shop.alternatePhone,
+    email: shop.email,
+  };
+}
+
+function serializeUser(user: {
+  id: string;
+  shopId: string;
+  loginId: string;
+  name: string | null;
+  phone: string | null;
+  role: string;
+  isActive: boolean;
+  createdAt?: Date;
+  updatedAt?: Date;
+}) {
+  return {
+    userId: user.id,
+    shopId: user.shopId,
+    loginId: user.loginId,
+    name: user.name,
+    phone: user.phone,
+    role: user.role as UserRole,
+    isActive: user.isActive,
+    createdAt: user.createdAt,
+    updatedAt: user.updatedAt,
+  };
+}
+
+function signUserToken(user: {
+  id: string;
+  shopId: string;
+  loginId: string;
+  role: string;
+}) {
   const secret = process.env.ACCESS_TOKEN_SECRET;
   if (!secret) {
     throw new Error("ACCESS_TOKEN_SECRET is not configured.");
   }
   return jwt.sign(
     {
-      userId: user.userId,
+      userId: user.id,
+      shopId: user.shopId,
       loginId: user.loginId,
       role: user.role,
     },
@@ -41,32 +96,22 @@ router.get("/status", async (_req: Request, res: Response) => {
   try {
     const [adminCount, shop] = await Promise.all([
       prisma.user.count({ where: { role: "admin" } }),
-      prisma.shop.findFirst({
-        select: {
-          shopId: true,
-          shop_name: true,
-          owner_name: true,
-          gstin: true,
-          dl_no: true,
-          address: true,
-          primary_phone: true,
-          alternate_phone: true,
-          email: true,
-        },
-      }),
+      prisma.shop.findFirst(),
     ]);
 
     res.json({
       adminRegistered: adminCount > 0,
-      shop: shop || null,
+      shop: serializeShop(shop),
     });
   } catch (error) {
     console.error("Failed to fetch auth status:", error);
-    res.status(500).json({ message: "Failed to check system registration status." });
+    res
+      .status(500)
+      .json({ message: "Failed to check system registration status." });
   }
 });
 
-// One-time Admin & Shop registration (direct registration without OTP)
+// One-time Admin & Shop registration (creates Shop -> Admin User linked via shopId)
 router.post("/admin/register", async (req: Request, res: Response) => {
   try {
     const existingAdminCount = await prisma.user.count({
@@ -85,7 +130,8 @@ router.post("/admin/register", async (req: Request, res: Response) => {
     const dl_no = String(req.body?.dl_no || "").trim().toUpperCase();
     const address = String(req.body?.address || "").trim();
     const primary_phone = String(req.body?.primary_phone || "").trim();
-    const alternate_phone = String(req.body?.alternate_phone || "").trim() || null;
+    const alternate_phone =
+      String(req.body?.alternate_phone || "").trim() || null;
     const email = String(req.body?.email || "").trim() || null;
     const password = String(req.body?.password || "");
     const confirmPassword = String(req.body?.confirmPassword || "");
@@ -166,28 +212,28 @@ router.post("/admin/register", async (req: Request, res: Response) => {
         throw new Error("Admin already registered.");
       }
 
+      const createdShop = await tx.shop.create({
+        data: {
+          shopName: shop_name,
+          ownerName: owner_name,
+          gstin,
+          dlNo: dl_no,
+          address,
+          primaryPhone: primary_phone,
+          alternatePhone: alternate_phone,
+          email,
+        },
+      });
+
       const createdAdmin = await tx.user.create({
         data: {
+          shopId: createdShop.id,
           loginId: admId,
           name: owner_name,
           phone: primary_phone,
           role: "admin",
-          password: passwordHash,
+          passwordHash,
           isActive: true,
-        },
-      });
-
-      const createdShop = await tx.shop.create({
-        data: {
-          shop_name,
-          owner_name,
-          gstin,
-          dl_no,
-          address,
-          primary_phone,
-          alternate_phone,
-          email,
-          adminId: createdAdmin.userId,
         },
       });
 
@@ -198,15 +244,8 @@ router.post("/admin/register", async (req: Request, res: Response) => {
 
     res.status(201).json({
       token,
-      user: {
-        userId: adminUser.userId,
-        loginId: adminUser.loginId,
-        name: adminUser.name,
-        phone: adminUser.phone,
-        role: adminUser.role,
-        isActive: adminUser.isActive,
-      },
-      shop,
+      user: serializeUser(adminUser),
+      shop: serializeShop(shop),
       message: "Admin and Shop registered successfully!",
     });
   } catch (error: any) {
@@ -222,7 +261,7 @@ router.post("/admin/register", async (req: Request, res: Response) => {
   }
 });
 
-// Role-specific Login: validates (role="admin" + admId + password) OR (role="employer" + empId + password)
+// Role-specific Login
 router.post("/login", async (req: Request, res: Response) => {
   try {
     const role = String(req.body?.role || "").trim().toLowerCase() as UserRole;
@@ -247,6 +286,7 @@ router.post("/login", async (req: Request, res: Response) => {
 
     const user = await prisma.user.findUnique({
       where: { loginId },
+      include: { shop: true },
     });
 
     if (!user || user.role !== role) {
@@ -261,40 +301,19 @@ router.post("/login", async (req: Request, res: Response) => {
       });
     }
 
-    const validPassword = await bcrypt.compare(password, user.password);
+    const validPassword = await bcrypt.compare(password, user.passwordHash);
     if (!validPassword) {
       return res.status(401).json({
         message: `Invalid ${idLabel} or password.`,
       });
     }
 
-    const shop = await prisma.shop.findFirst({
-      select: {
-        shopId: true,
-        shop_name: true,
-        owner_name: true,
-        gstin: true,
-        dl_no: true,
-        address: true,
-        primary_phone: true,
-        alternate_phone: true,
-        email: true,
-      },
-    });
-
     const token = signUserToken(user);
 
     res.json({
       token,
-      user: {
-        userId: user.userId,
-        loginId: user.loginId,
-        name: user.name,
-        phone: user.phone,
-        role: user.role,
-        isActive: user.isActive,
-      },
-      shop,
+      user: serializeUser(user),
+      shop: serializeShop(user.shop),
       message: `Logged in as ${role === "admin" ? "Admin" : "Employer"} successfully!`,
     });
   } catch (error) {
@@ -306,39 +325,19 @@ router.post("/login", async (req: Request, res: Response) => {
 // Session hydration endpoint
 router.get("/me", authenticateToken, async (req: AuthRequest, res: Response) => {
   try {
-    const [user, shop] = await Promise.all([
-      prisma.user.findUnique({
-        where: { userId: req.user!.userId },
-        select: {
-          userId: true,
-          loginId: true,
-          name: true,
-          phone: true,
-          role: true,
-          isActive: true,
-          createdAt: true,
-        },
-      }),
-      prisma.shop.findFirst({
-        select: {
-          shopId: true,
-          shop_name: true,
-          owner_name: true,
-          gstin: true,
-          dl_no: true,
-          address: true,
-          primary_phone: true,
-          alternate_phone: true,
-          email: true,
-        },
-      }),
-    ]);
+    const user = await prisma.user.findUnique({
+      where: { id: req.user!.userId },
+      include: { shop: true },
+    });
 
     if (!user || !user.isActive) {
       return res.status(401).json({ message: "User session no longer active." });
     }
 
-    res.json({ user, shop });
+    res.json({
+      user: serializeUser(user),
+      shop: serializeShop(user.shop),
+    });
   } catch (error) {
     console.error("Failed to fetch /me:", error);
     res.status(500).json({ message: "Failed to load user session." });
@@ -348,7 +347,9 @@ router.get("/me", authenticateToken, async (req: AuthRequest, res: Response) => 
 // Admin-only: Update registered shop profile
 router.put("/shop", isAdmin, async (req: AuthRequest, res: Response) => {
   try {
-    const existingShop = await prisma.shop.findFirst();
+    const existingShop = await prisma.shop.findUnique({
+      where: { id: req.user!.shopId },
+    });
     if (!existingShop) {
       return res.status(404).json({ message: "Shop profile not found." });
     }
@@ -359,11 +360,14 @@ router.put("/shop", isAdmin, async (req: AuthRequest, res: Response) => {
     const dl_no = String(req.body?.dl_no || "").trim().toUpperCase();
     const address = String(req.body?.address || "").trim();
     const primary_phone = String(req.body?.primary_phone || "").trim();
-    const alternate_phone = String(req.body?.alternate_phone || "").trim() || null;
+    const alternate_phone =
+      String(req.body?.alternate_phone || "").trim() || null;
     const email = String(req.body?.email || "").trim() || null;
 
     if (!shop_name || !owner_name || !gstin || !dl_no || !address || !primary_phone) {
-      return res.status(400).json({ message: "Required shop fields cannot be empty." });
+      return res
+        .status(400)
+        .json({ message: "Required shop fields cannot be empty." });
     }
 
     if (!isValidPhone(primary_phone)) {
@@ -391,20 +395,23 @@ router.put("/shop", isAdmin, async (req: AuthRequest, res: Response) => {
     }
 
     const updated = await prisma.shop.update({
-      where: { shopId: existingShop.shopId },
+      where: { id: existingShop.id },
       data: {
-        shop_name,
-        owner_name,
+        shopName: shop_name,
+        ownerName: owner_name,
         gstin,
-        dl_no,
+        dlNo: dl_no,
         address,
-        primary_phone,
-        alternate_phone,
+        primaryPhone: primary_phone,
+        alternatePhone: alternate_phone,
         email,
       },
     });
 
-    res.json({ shop: updated, message: "Shop details updated successfully!" });
+    res.json({
+      shop: serializeShop(updated),
+      message: "Shop details updated successfully!",
+    });
   } catch (error: any) {
     if (error?.code === "P2002") {
       return res.status(409).json({
@@ -416,32 +423,22 @@ router.put("/shop", isAdmin, async (req: AuthRequest, res: Response) => {
   }
 });
 
-// Admin-only: List all Employer accounts
-router.get("/employers", isAdmin, async (_req: AuthRequest, res: Response) => {
+// Admin-only: List all Employer accounts in the shop
+router.get("/employers", isAdmin, async (req: AuthRequest, res: Response) => {
   try {
     const employers = await prisma.user.findMany({
-      where: { role: "employer" },
+      where: { role: "employer", shopId: req.user!.shopId },
       orderBy: { createdAt: "desc" },
-      select: {
-        userId: true,
-        loginId: true,
-        name: true,
-        phone: true,
-        role: true,
-        isActive: true,
-        createdAt: true,
-        updatedAt: true,
-      },
     });
 
-    res.json(employers);
+    res.json(employers.map(serializeUser));
   } catch (error) {
     console.error("Failed to list employers:", error);
     res.status(500).json({ message: "Failed to fetch employer accounts." });
   }
 });
 
-// Admin-only: Create a new Employer (empId) account
+// Admin-only: Create a new Employer (empId) account linked to the shop
 router.post("/employers", isAdmin, async (req: AuthRequest, res: Response) => {
   try {
     const empId = String(req.body?.empId || "").trim();
@@ -452,7 +449,8 @@ router.post("/employers", isAdmin, async (req: AuthRequest, res: Response) => {
 
     if (!empId || !password || !confirmPassword) {
       return res.status(400).json({
-        message: "Employer ID (empId), Password, and Confirm Password are required.",
+        message:
+          "Employer ID (empId), Password, and Confirm Password are required.",
       });
     }
 
@@ -491,29 +489,21 @@ router.post("/employers", isAdmin, async (req: AuthRequest, res: Response) => {
       });
     }
 
-    const hashedPassword = await bcrypt.hash(password, 10);
+    const passwordHash = await bcrypt.hash(password, 10);
     const created = await prisma.user.create({
       data: {
+        shopId: req.user!.shopId,
         loginId: empId,
         name,
         phone,
         role: "employer",
-        password: hashedPassword,
+        passwordHash,
         isActive: true,
-      },
-      select: {
-        userId: true,
-        loginId: true,
-        name: true,
-        phone: true,
-        role: true,
-        isActive: true,
-        createdAt: true,
       },
     });
 
     res.status(201).json({
-      employer: created,
+      employer: serializeUser(created),
       message: `Employer "${empId}" created successfully!`,
     });
   } catch (error) {
@@ -529,9 +519,13 @@ router.patch(
   async (req: AuthRequest, res: Response) => {
     try {
       const { userId } = req.params;
-      const target = await prisma.user.findUnique({ where: { userId } });
+      const target = await prisma.user.findUnique({ where: { id: userId } });
 
-      if (!target || target.role !== "employer") {
+      if (
+        !target ||
+        target.role !== "employer" ||
+        target.shopId !== req.user!.shopId
+      ) {
         return res.status(404).json({ message: "Employer account not found." });
       }
 
@@ -566,25 +560,16 @@ router.patch(
             .status(400)
             .json({ message: "New password and confirmation do not match." });
         }
-        updateData.password = await bcrypt.hash(pwd, 10);
+        updateData.passwordHash = await bcrypt.hash(pwd, 10);
       }
 
       const updated = await prisma.user.update({
-        where: { userId },
+        where: { id: userId },
         data: updateData,
-        select: {
-          userId: true,
-          loginId: true,
-          name: true,
-          phone: true,
-          role: true,
-          isActive: true,
-          createdAt: true,
-        },
       });
 
       res.json({
-        employer: updated,
+        employer: serializeUser(updated),
         message: "Employer account updated successfully!",
       });
     } catch (error) {
@@ -594,20 +579,40 @@ router.patch(
   }
 );
 
-// Admin-only: Delete Employer account
+// Admin-only: Delete (or soft-deactivate if referenced by transactions) Employer account
 router.delete(
   "/employers/:userId",
   isAdmin,
   async (req: AuthRequest, res: Response) => {
     try {
       const { userId } = req.params;
-      const target = await prisma.user.findUnique({ where: { userId } });
+      const target = await prisma.user.findUnique({ where: { id: userId } });
 
-      if (!target || target.role !== "employer") {
+      if (
+        !target ||
+        target.role !== "employer" ||
+        target.shopId !== req.user!.shopId
+      ) {
         return res.status(404).json({ message: "Employer account not found." });
       }
 
-      await prisma.user.delete({ where: { userId } });
+      const [invCount, memoCount, movCount] = await Promise.all([
+        prisma.purchaseInvoice.count({ where: { createdById: userId } }),
+        prisma.salesMemo.count({ where: { createdById: userId } }),
+        prisma.stockMovement.count({ where: { userId } }),
+      ]);
+
+      if (invCount + memoCount + movCount > 0) {
+        await prisma.user.update({
+          where: { id: userId },
+          data: { isActive: false },
+        });
+        return res.json({
+          message: `Employer "${target.loginId}" has recorded transactions and was deactivated to preserve audit history.`,
+        });
+      }
+
+      await prisma.user.delete({ where: { id: userId } });
       res.json({ message: `Employer "${target.loginId}" deleted.` });
     } catch (error) {
       console.error("Failed to delete employer:", error);

@@ -1,42 +1,36 @@
-import express, { Request, Response } from "express";
+import express, { Response } from "express";
 import { prisma } from "../db";
 import { VendorMasterType } from "../shared/types";
-import { authenticateToken } from "../middleware/auth";
+import { authenticateToken, AuthRequest } from "../middleware/auth";
 import { handleRouteError, isValidPhoneString } from "../utils/errorHandler";
+import { formatDateYmd } from "../services/inventoryService";
 
 const router = express.Router();
 
-// Create vendor
+// Create vendor with surrogate id and unique vendorCode
 router.post(
   "/add-vendor",
   authenticateToken,
-  async (req: Request, res: Response) => {
+  async (req: AuthRequest, res: Response) => {
     try {
       const vendor_body: VendorMasterType = req.body;
 
-      const vendorMasterId = String(vendor_body?.vendorMasterId || "").trim();
-      const vendor_name = String(vendor_body?.vendor_name || "").trim();
+      const vendorCode = String(vendor_body?.vendorMasterId || "").trim();
+      const name = String(vendor_body?.vendor_name || "").trim();
       const address = String(vendor_body?.address || "").trim();
-      const phone_no = String(vendor_body?.phone_no ?? "").trim();
+      const phone = String(vendor_body?.phone_no ?? "").trim();
       const email = String(vendor_body?.email || "").trim() || null;
-      const dl_no = String(vendor_body?.dl_no || "").trim().toUpperCase();
+      const dlNo = String(vendor_body?.dl_no || "").trim().toUpperCase();
       const gstin = String(vendor_body?.gstin || "").trim().toUpperCase();
 
-      if (
-        !vendorMasterId ||
-        !vendor_name ||
-        !address ||
-        !phone_no ||
-        !dl_no ||
-        !gstin
-      ) {
+      if (!vendorCode || !name || !address || !phone || !dlNo || !gstin) {
         return res.status(400).json({
           message:
             "Wholesaler ID, Name, Address, Phone Number, D.L. No., and GSTIN are required.",
         });
       }
 
-      if (!isValidPhoneString(phone_no)) {
+      if (!isValidPhoneString(phone)) {
         return res.status(400).json({
           message: "Please enter a valid 10-15 digit phone number.",
         });
@@ -48,17 +42,17 @@ router.post(
         });
       }
 
-      const existedVendor = await prisma.vendor_master.findFirst({
+      const existedVendor = await prisma.vendor.findFirst({
         where: {
-          OR: [{ vendorMasterId }, { vendor_name }, { dl_no }, { gstin }],
+          OR: [{ vendorCode }, { name }, { dlNo }, { gstin }],
         },
       });
 
       if (existedVendor) {
         let field = "details";
-        if (existedVendor.vendorMasterId === vendorMasterId) field = "Wholesaler ID";
-        else if (existedVendor.vendor_name === vendor_name) field = "Wholesaler Name";
-        else if (existedVendor.dl_no === dl_no) field = "D.L. No.";
+        if (existedVendor.vendorCode === vendorCode) field = "Wholesaler ID";
+        else if (existedVendor.name === name) field = "Wholesaler Name";
+        else if (existedVendor.dlNo === dlNo) field = "D.L. No.";
         else if (existedVendor.gstin === gstin) field = "GSTIN";
 
         return res
@@ -66,15 +60,16 @@ router.post(
           .json({ message: `Vendor with this ${field} already exists!` });
       }
 
-      await prisma.vendor_master.create({
+      await prisma.vendor.create({
         data: {
-          vendorMasterId,
-          vendor_name,
+          vendorCode,
+          name,
           address,
-          phone_no,
+          phone,
           email,
-          dl_no,
+          dlNo,
           gstin,
+          isActive: true,
         },
       });
 
@@ -85,20 +80,48 @@ router.post(
   }
 );
 
-// Get all vendors
+// Get all active vendors with their purchase invoices
 router.get(
   "/get-vendor",
   authenticateToken,
-  async (_req: Request, res: Response) => {
+  async (_req: AuthRequest, res: Response) => {
     try {
-      const getVendors = await prisma.vendor_master.findMany({
+      const vendors = await prisma.vendor.findMany({
+        where: { isActive: true },
         orderBy: { createdAt: "desc" },
         include: {
-          vendor_invoices: true,
+          invoices: {
+            orderBy: { invoiceDate: "desc" },
+            include: { items: { select: { quantity: true } } },
+          },
         },
       });
 
-      res.json(getVendors);
+      const serialized = vendors.map((v) => ({
+        id: v.id,
+        vendorMasterId: v.vendorCode,
+        vendor_name: v.name,
+        address: v.address,
+        phone_no: v.phone,
+        email: v.email,
+        dl_no: v.dlNo,
+        gstin: v.gstin,
+        vendor_invoices: v.invoices.map((inv) => ({
+          invoiceMasterId: inv.id,
+          invoice_No: inv.invoiceNo,
+          invoice_date: formatDateYmd(inv.invoiceDate),
+          vendorMasterId: v.vendorCode,
+          total_discount: inv.totalDiscount,
+          total_gst: inv.totalGst,
+          grand_total: inv.grandTotal,
+          added_stock: inv.items.reduce((acc, it) => acc + it.quantity, 0),
+          updatedAt: inv.updatedAt,
+        })),
+        createdAt: v.createdAt,
+        updatedAt: v.updatedAt,
+      }));
+
+      res.json(serialized);
     } catch (error) {
       handleRouteError(error, res, "Error fetching vendors from backend!");
     }

@@ -9,20 +9,27 @@ import {
   toNonNegativeNumber,
   toPositiveInt,
 } from "../utils/errorHandler";
+import {
+  findOrCreateDoctor,
+  findOrCreatePatient,
+  formatDateYmd,
+  recordStockMovement,
+  roundMoney,
+} from "../services/inventoryService";
 
 const router = express.Router();
 
 const MEMO_EDIT_WINDOW_DAYS = 10;
+const VALID_PAYMENT_METHODS = new Set(["CASH", "UPI", "CARD", "CREDIT"]);
+const VALID_PAYMENT_STATUSES = new Set(["PAID", "PARTIAL", "DUE"]);
 
-function isWithinEditWindow(memoDateStr: string): boolean {
-  if (!memoDateStr) return true;
-  const parts = memoDateStr.split("-").map(Number);
-  if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) {
-    return true;
-  }
-  const [y, m, d] = parts;
-  const memoUtc = Date.UTC(y, m - 1, d);
+function isWithinEditWindow(memoDate: Date): boolean {
   const now = new Date();
+  const memoUtc = Date.UTC(
+    memoDate.getUTCFullYear(),
+    memoDate.getUTCMonth(),
+    memoDate.getUTCDate()
+  );
   const todayUtc = Date.UTC(
     now.getUTCFullYear(),
     now.getUTCMonth(),
@@ -35,16 +42,14 @@ function isWithinEditWindow(memoDateStr: string): boolean {
 // Get next collision-free memo counter
 router.get("/", authenticateToken, async (_req: AuthRequest, res: Response) => {
   try {
-    const existingMemos = await prisma.memo_master.findMany({
+    const existingMemos = await prisma.salesMemo.findMany({
       select: { memoNo: true },
     });
 
-    // Compute a counter strictly greater than both total count and any trailing numeric suffix
     let maxSeq = existingMemos.length;
     for (const m of existingMemos) {
       const match = m.memoNo.match(/(\d+)$/);
       if (match) {
-        // Memo format is <PREFIX><YY><MM><SEQ>; extract sequence after YYMM (4 digits) if present
         const digits = match[1];
         if (digits.length > 4) {
           const seq = Number(digits.slice(4));
@@ -61,42 +66,109 @@ router.get("/", authenticateToken, async (_req: AuthRequest, res: Response) => {
   }
 });
 
-// Get all memo sells
+// Get all sold items joined with SalesMemo -> Patient/Doctor and Batch -> Medicine -> Manufacturer
 router.get(
   "/get-sells",
   authenticateToken,
   async (_req: AuthRequest, res: Response) => {
     try {
-      const sells = await prisma.memo_prices.findMany({
+      const items = await prisma.salesMemoItem.findMany({
+        where: { salesMemo: { isActive: true } },
         orderBy: { createdAt: "desc" },
         include: {
-          memoPriceToMaster: true,
+          batch: {
+            include: {
+              medicine: {
+                include: { manufacturer: true },
+              },
+            },
+          },
+          salesMemo: {
+            include: {
+              patient: true,
+              doctor: true,
+            },
+          },
         },
       });
-      res.status(200).json(sells);
+
+      const serialized = items.map((item) => ({
+        memoMasterId: item.salesMemoId,
+        batchId: item.batchId,
+        medicine_name: item.batch.medicine.name,
+        batchNo: item.batch.batchNo,
+        quantity: item.quantity,
+        mrp: item.unitMrp,
+        rate: item.unitRate,
+        gst: item.gstPct,
+        discount: item.discountPct,
+        total_price: item.lineTotal,
+        expiry: formatDateYmd(item.batch.expiryDate),
+        pack: item.batch.medicine.pack,
+        hsnCode: item.batch.medicine.hsnCode,
+        mfgBy: item.batch.medicine.manufacturer?.name || "",
+        createdAt: item.createdAt,
+        memoPriceToMaster: {
+          patient_name: item.salesMemo.patient.name,
+          address: item.salesMemo.patient.address,
+          memoNo: item.salesMemo.memoNo,
+          memoDate: formatDateYmd(item.salesMemo.memoDate),
+          grand_total: item.salesMemo.grandTotal,
+        },
+      }));
+
+      res.status(200).json(serialized);
     } catch (error) {
       handleRouteError(error, res, "Server-Side Fetch Error!");
     }
   }
 );
 
-// Get all memos
+// Get all active memos joined with Patient and Doctor
 router.get(
   "/get-memos",
   authenticateToken,
   async (_req: AuthRequest, res: Response) => {
     try {
-      const memos = await prisma.memo_master.findMany({
+      const memos = await prisma.salesMemo.findMany({
+        where: { isActive: true },
         orderBy: { createdAt: "desc" },
+        include: {
+          patient: true,
+          doctor: true,
+          items: { select: { quantity: true } },
+        },
       });
-      res.status(200).json(memos);
+
+      const serialized = memos.map((m) => ({
+        memoMasterId: m.id,
+        memoNo: m.memoNo,
+        memoDate: formatDateYmd(m.memoDate),
+        patient_name: m.patient.name,
+        doctor_name: m.doctor.name,
+        contact: m.patient.phone,
+        diagnostics: m.diagnostics,
+        address: m.patient.address,
+        transaction_id: m.transactionRef,
+        payment_method: m.paymentMethod,
+        payment_status: m.paymentStatus,
+        gross_amount: m.grossAmount,
+        total_discount: m.totalDiscount,
+        total_gst: m.totalGst,
+        grand_total: m.grandTotal,
+        total_quantity: m.items.reduce((acc, it) => acc + it.quantity, 0),
+        createdAt: m.createdAt,
+        updatedAt: m.updatedAt,
+      }));
+
+      res.status(200).json(serialized);
     } catch (error) {
       handleRouteError(error, res, "Server-Side Fetch Error!");
     }
   }
 );
 
-// Add new customer memo and atomically deduct batch + inventory stock
+// Create a new customer memo, upsert Patient & Doctor, deduct Batch.quantity, and record StockMovement
 router.post(
   "/add-new-memo",
   authenticateToken,
@@ -108,16 +180,33 @@ router.post(
       const patient_name = String(memo_body?.patient_name || "").trim();
       const doctor_name = String(memo_body?.doctor_name || "").trim();
       const contact = String(memo_body?.contact ?? "").trim();
-      const transaction_id = String(memo_body?.transaction_id || "").trim() || null;
+      const transactionRef =
+        String(memo_body?.transaction_id || "").trim() || null;
       const diagnostics = String(memo_body?.diagnostics || "").trim() || null;
       const address = String(memo_body?.address || "").trim() || null;
+
+      const rawMethod = String(memo_body?.payment_method || "CASH")
+        .trim()
+        .toUpperCase();
+      const paymentMethod = VALID_PAYMENT_METHODS.has(rawMethod)
+        ? rawMethod
+        : "CASH";
+
+      const rawStatus = String(memo_body?.payment_status || "PAID")
+        .trim()
+        .toUpperCase();
+      const paymentStatus = VALID_PAYMENT_STATUSES.has(rawStatus)
+        ? rawStatus
+        : "PAID";
+
       const items = Array.isArray(memo_body?.memo_prices)
         ? memo_body.memo_prices
         : [];
 
       if (!memoNo || !patient_name || !doctor_name || !contact) {
         return res.status(400).json({
-          message: "Memo No, Patient Name, Doctor Name, and Contact are required.",
+          message:
+            "Memo No, Patient Name, Doctor Name, and Contact are required.",
         });
       }
 
@@ -133,201 +222,181 @@ router.post(
         });
       }
 
-      const gross_amount = toNonNegativeNumber(memo_body?.gross_amount);
-      const total_discount = toNonNegativeNumber(memo_body?.total_discount);
-      const total_gst = toNonNegativeNumber(memo_body?.total_gst);
-      const grand_total = toNonNegativeNumber(memo_body?.grand_total);
+      const grossAmount = toNonNegativeNumber(memo_body?.gross_amount);
+      const totalDiscount = toNonNegativeNumber(memo_body?.total_discount);
+      const totalGst = toNonNegativeNumber(memo_body?.total_gst);
+      const grandTotal = toNonNegativeNumber(memo_body?.grand_total);
 
       if (
-        gross_amount === null ||
-        total_discount === null ||
-        total_gst === null ||
-        grand_total === null
+        grossAmount === null ||
+        totalDiscount === null ||
+        totalGst === null ||
+        grandTotal === null
       ) {
-        return res.status(400).json({ message: "Invalid memo totals provided." });
+        return res
+          .status(400)
+          .json({ message: "Invalid memo totals provided." });
       }
-
-      const normalizedItems = items.map((pr: any, idx: number) => {
-        const medicine_name = String(pr?.medicine_name || "").trim();
-        const batchNo = String(pr?.batchNo || "").trim();
-        const expiry = String(pr?.expiry || "").trim();
-        const pack = String(pr?.pack || "").trim();
-        const mfgBy = String(pr?.mfgBy || "").trim();
-        const hsnCode =
-          pr?.hsnCode !== undefined && pr?.hsnCode !== null && String(pr.hsnCode).trim() !== ""
-            ? String(pr.hsnCode).trim()
-            : null;
-        const quantity = toPositiveInt(pr?.quantity);
-        const mrp = toNonNegativeNumber(pr?.mrp);
-        const rate = toNonNegativeNumber(pr?.rate);
-        const gst = toNonNegativeNumber(pr?.gst);
-        const discount = toNonNegativeNumber(pr?.discount);
-
-        if (!medicine_name || !batchNo) {
-          throw new HttpError(
-            400,
-            `Item #${idx + 1} is missing medicine name or batch number.`
-          );
-        }
-        if (quantity === null) {
-          throw new HttpError(
-            400,
-            `Quantity for "${medicine_name}" (${batchNo}) must be a positive whole number.`
-          );
-        }
-        if (mrp === null || rate === null || gst === null || discount === null) {
-          throw new HttpError(
-            400,
-            `Invalid pricing values for "${medicine_name}" (${batchNo}).`
-          );
-        }
-
-        const total_price =
-          toNonNegativeNumber(pr?.total_price) ??
-          Math.round(quantity * mrp * 100) / 100;
-
-        return {
-          medicine_name,
-          batchNo,
-          quantity,
-          expiry,
-          pack,
-          hsnCode,
-          mfgBy,
-          mrp,
-          rate,
-          gst,
-          discount,
-          total_price,
-        };
-      });
-
-      const total_quantity = normalizedItems.reduce(
-        (acc, it) => acc + it.quantity,
-        0
-      );
-
-      // Aggregate requested quantity per batchNo so duplicate selections can't bypass stock checks
-      const requestedByBatch = new Map<string, number>();
-      for (const item of normalizedItems) {
-        requestedByBatch.set(
-          item.batchNo,
-          (requestedByBatch.get(item.batchNo) || 0) + item.quantity
-        );
-      }
-
-      const memoDate = new Date().toISOString().substring(0, 10);
 
       await prisma.$transaction(async (tx) => {
-        const existedMemo = await tx.memo_master.findUnique({
+        const existedMemo = await tx.salesMemo.findUnique({
           where: { memoNo },
         });
         if (existedMemo !== null) {
           throw new HttpError(406, "Memo Already Existed!");
         }
 
-        // Verify batch existence and sufficient stock for every requested batch
-        const batchRecords = new Map<
-          string,
-          {
-            quantity: number;
-            rate: number;
-            total_amount: number;
-            medicineId: string;
-            medicineStock: number;
-          }
-        >();
+        const resolvedItems: Array<{
+          batchId: string;
+          quantity: number;
+          unitMrp: number;
+          unitRate: number;
+          gstPct: number;
+          discountPct: number;
+          lineTotal: number;
+        }> = [];
 
-        for (const [batchNo, reqQty] of requestedByBatch.entries()) {
-          const batch = await tx.batches.findUnique({
-            where: { batchNo },
-            include: {
-              batchToMedicine: {
-                select: { medicineId: true, medicine_name: true, total_stock: true },
-              },
-            },
-          });
+        const requestedByBatchId = new Map<string, number>();
 
-          if (!batch) {
-            throw new HttpError(
-              404,
-              `Batch "${batchNo}" was not found in inventory.`
-            );
-          }
+        for (let idx = 0; idx < items.length; idx++) {
+          const pr: any = items[idx];
+          const batchId = String(pr?.batchId || "").trim();
+          const batchNo = String(pr?.batchNo || "").trim();
+          const medicineName = String(pr?.medicine_name || "").trim();
+          const quantity = toPositiveInt(pr?.quantity);
+          const unitMrp = toNonNegativeNumber(pr?.mrp);
+          const unitRate = toNonNegativeNumber(pr?.rate);
+          const gstPct = toNonNegativeNumber(pr?.gst);
+          const discountPct = toNonNegativeNumber(pr?.discount);
 
-          if (batch.quantity < reqQty) {
+          if (!batchId && !batchNo) {
             throw new HttpError(
               400,
-              `Insufficient stock for "${batch.batchToMedicine.medicine_name}" (${batchNo}): available ${batch.quantity}, requested ${reqQty}.`
+              `Item #${idx + 1} is missing a batch identifier.`
+            );
+          }
+          if (quantity === null) {
+            throw new HttpError(
+              400,
+              `Quantity for item #${idx + 1} must be a positive whole number.`
+            );
+          }
+          if (
+            unitMrp === null ||
+            unitRate === null ||
+            gstPct === null ||
+            discountPct === null
+          ) {
+            throw new HttpError(
+              400,
+              `Invalid pricing values for item #${idx + 1}.`
             );
           }
 
-          batchRecords.set(batchNo, {
-            quantity: batch.quantity,
-            rate: batch.rate,
-            total_amount: batch.total_amount,
-            medicineId: batch.medicineId,
-            medicineStock: batch.batchToMedicine.total_stock,
+          const batch = batchId
+            ? await tx.batch.findUnique({
+                where: { id: batchId },
+                include: { medicine: { select: { name: true } } },
+              })
+            : await tx.batch.findFirst({
+                where: {
+                  batchNo,
+                  isActive: true,
+                  ...(medicineName ? { medicine: { name: medicineName } } : {}),
+                },
+                include: { medicine: { select: { name: true } } },
+              });
+
+          if (!batch || !batch.isActive) {
+            throw new HttpError(
+              404,
+              `Batch "${batchNo || batchId}" was not found in active inventory.`
+            );
+          }
+
+          const lineTotal =
+            toNonNegativeNumber(pr?.total_price) ??
+            roundMoney(quantity * unitMrp);
+
+          resolvedItems.push({
+            batchId: batch.id,
+            quantity,
+            unitMrp,
+            unitRate,
+            gstPct,
+            discountPct,
+            lineTotal,
           });
+
+          requestedByBatchId.set(
+            batch.id,
+            (requestedByBatchId.get(batch.id) || 0) + quantity
+          );
         }
 
-        await tx.memo_master.create({
+        // Verify stock availability across all requested batches
+        for (const [bId, reqQty] of requestedByBatchId.entries()) {
+          const batch = await tx.batch.findUnique({
+            where: { id: bId },
+            include: { medicine: { select: { name: true } } },
+          });
+          if (!batch || batch.quantity < reqQty) {
+            throw new HttpError(
+              400,
+              `Insufficient stock for "${batch?.medicine.name || bId}" (${
+                batch?.batchNo || ""
+              }): available ${batch?.quantity ?? 0}, requested ${reqQty}.`
+            );
+          }
+        }
+
+        const [patient, doctor] = await Promise.all([
+          findOrCreatePatient(tx, {
+            name: patient_name,
+            phone: contact,
+            address,
+          }),
+          findOrCreateDoctor(tx, doctor_name),
+        ]);
+
+        const createdMemo = await tx.salesMemo.create({
           data: {
             memoNo,
-            patient_name,
-            doctor_name,
-            contact,
-            transaction_id,
+            memoDate: new Date(),
+            patientId: patient.id,
+            doctorId: doctor.id,
+            createdById: req.user!.userId,
             diagnostics,
-            address,
-            gross_amount,
-            total_discount,
-            total_gst,
-            grand_total,
-            total_quantity,
-            memoDate,
-            memo_prices: {
-              create: normalizedItems,
+            paymentMethod,
+            paymentStatus,
+            transactionRef,
+            grossAmount,
+            totalDiscount,
+            totalGst,
+            grandTotal,
+            isActive: true,
+            items: {
+              create: resolvedItems,
             },
           },
         });
 
-        // Track cumulative stock decrement per medicineId
-        const medicineDecrements = new Map<string, number>();
-
-        for (const [batchNo, reqQty] of requestedByBatch.entries()) {
-          const rec = batchRecords.get(batchNo)!;
-          const nextBatchQty = Math.max(0, rec.quantity - reqQty);
-          const nextBatchAmount = Math.max(
-            0,
-            Math.round((rec.total_amount - reqQty * rec.rate) * 100) / 100
-          );
-
-          await tx.batches.update({
-            where: { batchNo },
-            data: {
-              quantity: nextBatchQty,
-              total_amount: nextBatchAmount,
-            },
+        for (const [bId, reqQty] of requestedByBatchId.entries()) {
+          const updated = await tx.batch.update({
+            where: { id: bId },
+            data: { quantity: { decrement: reqQty } },
           });
 
-          medicineDecrements.set(
-            rec.medicineId,
-            (medicineDecrements.get(rec.medicineId) || 0) + reqQty
-          );
-        }
-
-        for (const [medicineId, decQty] of medicineDecrements.entries()) {
-          const inv = await tx.inventory.findUnique({
-            where: { medicineId },
-            select: { total_stock: true },
+          await recordStockMovement(tx, {
+            batchId: bId,
+            userId: req.user!.userId,
+            type: "SALE",
+            quantityDelta: -reqQty,
+            balanceAfter: updated.quantity,
+            referenceType: "SALES_MEMO",
+            referenceId: createdMemo.id,
+            note: `Sales Memo ${memoNo}`,
           });
-          if (inv) {
-            await tx.inventory.update({
-              where: { medicineId },
-              data: { total_stock: Math.max(0, inv.total_stock - decQty) },
-            });
-          }
         }
       });
 
@@ -338,7 +407,7 @@ router.post(
   }
 );
 
-// Get the memo that needs to be edited
+// Get memo for editing (with normalized relations + availableStock per batchId)
 router.get(
   "/get-edited-memo",
   isAdmin,
@@ -349,42 +418,24 @@ router.get(
         return res.status(400).json({ message: "Memo number is required." });
       }
 
-      const memo = await prisma.memo_master.findUnique({
+      const memo = await prisma.salesMemo.findUnique({
         where: { memoNo: memoId },
-        select: {
-          memoNo: true,
-          memoDate: true,
-          patient_name: true,
-          doctor_name: true,
-          address: true,
-          contact: true,
-          diagnostics: true,
-          transaction_id: true,
-          total_discount: true,
-          total_gst: true,
-          total_quantity: true,
-          gross_amount: true,
-          grand_total: true,
-          memo_prices: {
-            select: {
-              medicine_name: true,
-              batchNo: true,
-              quantity: true,
-              mrp: true,
-              rate: true,
-              discount: true,
-              gst: true,
-              total_price: true,
-              expiry: true,
-              pack: true,
-              hsnCode: true,
-              mfgBy: true,
+        include: {
+          patient: true,
+          doctor: true,
+          items: {
+            include: {
+              batch: {
+                include: {
+                  medicine: { include: { manufacturer: true } },
+                },
+              },
             },
           },
         },
       });
 
-      if (!memo) {
+      if (!memo || !memo.isActive) {
         return res.status(404).json({ message: `Memo "${memoId}" not found.` });
       }
 
@@ -394,28 +445,38 @@ router.get(
         });
       }
 
-      const batchLookups = await Promise.all(
-        memo.memo_prices.map(async (item) => {
-          const batch = await prisma.batches.findUnique({
-            where: { batchNo: item.batchNo },
-            select: { batchNo: true, quantity: true },
-          });
-          return { item, batch };
-        })
-      );
-
-      if (batchLookups.some((entry) => !entry.batch)) {
-        return res.status(409).json({
-          message:
-            "Memo cannot be updated because one or more medicine batches were removed!",
-        });
-      }
-
       res.status(200).json({
-        ...memo,
-        memo_prices: batchLookups.map(({ item, batch }) => ({
-          ...item,
-          availableStock: (batch?.quantity || 0) + item.quantity,
+        memoMasterId: memo.id,
+        memoNo: memo.memoNo,
+        memoDate: formatDateYmd(memo.memoDate),
+        patient_name: memo.patient.name,
+        doctor_name: memo.doctor.name,
+        address: memo.patient.address,
+        contact: memo.patient.phone,
+        diagnostics: memo.diagnostics,
+        transaction_id: memo.transactionRef,
+        payment_method: memo.paymentMethod,
+        payment_status: memo.paymentStatus,
+        total_discount: memo.totalDiscount,
+        total_gst: memo.totalGst,
+        total_quantity: memo.items.reduce((acc, it) => acc + it.quantity, 0),
+        gross_amount: memo.grossAmount,
+        grand_total: memo.grandTotal,
+        memo_prices: memo.items.map((it) => ({
+          batchId: it.batchId,
+          medicine_name: it.batch.medicine.name,
+          batchNo: it.batch.batchNo,
+          quantity: it.quantity,
+          availableStock: it.batch.quantity + it.quantity,
+          mrp: it.unitMrp,
+          rate: it.unitRate,
+          discount: it.discountPct,
+          gst: it.gstPct,
+          total_price: it.lineTotal,
+          expiry: formatDateYmd(it.batch.expiryDate),
+          pack: it.batch.medicine.pack,
+          hsnCode: it.batch.medicine.hsnCode,
+          mfgBy: it.batch.medicine.manufacturer?.name || "",
         })),
       });
     } catch (error) {
@@ -424,7 +485,7 @@ router.get(
   }
 );
 
-// Delete memo
+// Soft-delete memo (preserves billing audit trail)
 router.delete(
   "/delete-memo",
   isAdmin,
@@ -435,18 +496,24 @@ router.delete(
         return res.status(400).json({ message: "Memo number is required." });
       }
 
-      await prisma.memo_master.delete({
-        where: { memoNo },
+      const existing = await prisma.salesMemo.findUnique({ where: { memoNo } });
+      if (!existing || !existing.isActive) {
+        return res.status(404).json({ message: `Memo "${memoNo}" not found.` });
+      }
+
+      await prisma.salesMemo.update({
+        where: { id: existing.id },
+        data: { isActive: false },
       });
 
-      res.status(200).json({ message: "Memo is deleted!" });
+      res.status(200).json({ message: "Memo archived successfully!" });
     } catch (error) {
       handleRouteError(error, res, "Something went wrong. Server Error");
     }
   }
 );
 
-// Update memo atomically with accurate stock reconciliation
+// Update memo atomically with batchId stock delta reconciliation & StockMovement ledger
 router.put("/set-memo", isAdmin, async (req: AuthRequest, res: Response) => {
   try {
     const memo_body: memoEditInput = req.body;
@@ -482,27 +549,27 @@ router.put("/set-memo", isAdmin, async (req: AuthRequest, res: Response) => {
       });
     }
 
-    const gross_amount = toNonNegativeNumber(memo_body?.gross_amount);
-    const total_discount = toNonNegativeNumber(memo_body?.total_discount);
-    const total_gst = toNonNegativeNumber(memo_body?.total_gst);
-    const grand_total = toNonNegativeNumber(memo_body?.grand_total);
+    const grossAmount = toNonNegativeNumber(memo_body?.gross_amount);
+    const totalDiscount = toNonNegativeNumber(memo_body?.total_discount);
+    const totalGst = toNonNegativeNumber(memo_body?.total_gst);
+    const grandTotal = toNonNegativeNumber(memo_body?.grand_total);
 
     if (
-      gross_amount === null ||
-      total_discount === null ||
-      total_gst === null ||
-      grand_total === null
+      grossAmount === null ||
+      totalDiscount === null ||
+      totalGst === null ||
+      grandTotal === null
     ) {
       return res.status(400).json({ message: "Invalid memo totals provided." });
     }
 
     await prisma.$transaction(async (tx) => {
-      const existingMemo = await tx.memo_master.findUnique({
+      const existingMemo = await tx.salesMemo.findUnique({
         where: { memoNo },
-        include: { memo_prices: true },
+        include: { items: true },
       });
 
-      if (!existingMemo) {
+      if (!existingMemo || !existingMemo.isActive) {
         throw new HttpError(404, `Memo "${memoNo}" not found.`);
       }
 
@@ -513,184 +580,159 @@ router.put("/set-memo", isAdmin, async (req: AuthRequest, res: Response) => {
         );
       }
 
-      // Old quantities by batchNo
-      const oldQtyByBatch = new Map<string, number>();
-      for (const oldItem of existingMemo.memo_prices) {
-        oldQtyByBatch.set(
-          oldItem.batchNo,
-          (oldQtyByBatch.get(oldItem.batchNo) || 0) + oldItem.quantity
+      const oldQtyByBatchId = new Map<string, number>();
+      for (const oldItem of existingMemo.items) {
+        oldQtyByBatchId.set(
+          oldItem.batchId,
+          (oldQtyByBatchId.get(oldItem.batchId) || 0) + oldItem.quantity
         );
       }
 
-      // Normalize incoming items and fill missing metadata from batch/inventory if needed
-      const newQtyByBatch = new Map<string, number>();
-      const normalizedPrices: Array<{
-        medicine_name: string;
-        batchNo: string;
+      const newQtyByBatchId = new Map<string, number>();
+      const normalizedItems: Array<{
+        batchId: string;
         quantity: number;
-        mrp: number;
-        rate: number;
-        gst: number;
-        discount: number;
-        total_price: number;
-        expiry: string;
-        pack: string;
-        hsnCode: string | null;
-        mfgBy: string;
+        unitMrp: number;
+        unitRate: number;
+        gstPct: number;
+        discountPct: number;
+        lineTotal: number;
       }> = [];
 
       for (let idx = 0; idx < rawItems.length; idx++) {
         const item: any = rawItems[idx];
+        const batchId = String(item?.batchId || "").trim();
         const batchNo = String(item?.batchNo || "").trim();
+        const medicineName = String(item?.medicine_name || "").trim();
         const quantity = toPositiveInt(item?.quantity);
 
-        if (!batchNo) {
-          throw new HttpError(400, `Item #${idx + 1} is missing batch number.`);
+        if (!batchId && !batchNo) {
+          throw new HttpError(
+            400,
+            `Item #${idx + 1} is missing batch identifier.`
+          );
         }
         if (quantity === null) {
           throw new HttpError(
             400,
-            `Quantity for batch "${batchNo}" must be a positive whole number.`
+            `Quantity for item #${idx + 1} must be a positive whole number.`
           );
         }
 
-        const batch = await tx.batches.findUnique({
-          where: { batchNo },
-          include: { batchToMedicine: true },
-        });
+        const batch = batchId
+          ? await tx.batch.findUnique({ where: { id: batchId } })
+          : await tx.batch.findFirst({
+              where: {
+                batchNo,
+                ...(medicineName ? { medicine: { name: medicineName } } : {}),
+              },
+            });
+
         if (!batch) {
           throw new HttpError(
-            409,
-            `Memo cannot be updated because batch "${batchNo}" no longer exists!`
+            404,
+            `Batch "${batchNo || batchId}" was not found.`
           );
         }
 
-        const mrp = toNonNegativeNumber(item?.mrp) ?? batch.mrp;
-        const rate = toNonNegativeNumber(item?.rate) ?? batch.rate;
-        const gst = toNonNegativeNumber(item?.gst) ?? batch.gst;
-        const discount = toNonNegativeNumber(item?.discount) ?? batch.discount;
-        const total_price =
+        const unitMrp = toNonNegativeNumber(item?.mrp) ?? batch.mrp;
+        const unitRate = toNonNegativeNumber(item?.rate) ?? batch.rate;
+        const gstPct = toNonNegativeNumber(item?.gst) ?? batch.gstPct;
+        const discountPct =
+          toNonNegativeNumber(item?.discount) ?? batch.discountPct;
+        const lineTotal =
           toNonNegativeNumber(item?.total_price) ??
-          Math.round(quantity * mrp * 100) / 100;
+          roundMoney(quantity * unitMrp);
 
-        normalizedPrices.push({
-          medicine_name:
-            String(item?.medicine_name || "").trim() ||
-            batch.batchToMedicine.medicine_name,
-          batchNo,
+        normalizedItems.push({
+          batchId: batch.id,
           quantity,
-          mrp,
-          rate,
-          gst,
-          discount,
-          total_price,
-          expiry: String(item?.expiry || "").trim() || batch.expiry,
-          pack: String(item?.pack || "").trim() || batch.batchToMedicine.pack,
-          hsnCode:
-            item?.hsnCode !== undefined && item?.hsnCode !== null
-              ? String(item.hsnCode)
-              : batch.batchToMedicine.hsnCode !== null
-              ? String(batch.batchToMedicine.hsnCode)
-              : null,
-          mfgBy: String(item?.mfgBy || "").trim() || batch.batchToMedicine.mfgBy,
+          unitMrp,
+          unitRate,
+          gstPct,
+          discountPct,
+          lineTotal,
         });
 
-        newQtyByBatch.set(batchNo, (newQtyByBatch.get(batchNo) || 0) + quantity);
+        newQtyByBatchId.set(
+          batch.id,
+          (newQtyByBatchId.get(batch.id) || 0) + quantity
+        );
       }
 
-      // Compute stock delta for every affected batch (delta = oldQty - newQty)
-      // Positive delta => return stock to inventory; negative delta => deduct additional stock
-      const allAffectedBatches = new Set<string>([
-        ...oldQtyByBatch.keys(),
-        ...newQtyByBatch.keys(),
+      // Reconcile stock delta per batchId (delta = oldQty - newQty)
+      const allBatchIds = new Set<string>([
+        ...oldQtyByBatchId.keys(),
+        ...newQtyByBatchId.keys(),
       ]);
 
-      const medicineStockDelta = new Map<string, number>();
-
-      for (const batchNo of allAffectedBatches) {
-        const oldQty = oldQtyByBatch.get(batchNo) || 0;
-        const newQty = newQtyByBatch.get(batchNo) || 0;
+      for (const bId of allBatchIds) {
+        const oldQty = oldQtyByBatchId.get(bId) || 0;
+        const newQty = newQtyByBatchId.get(bId) || 0;
         const delta = oldQty - newQty;
         if (delta === 0) continue;
 
-        const batch = await tx.batches.findUnique({
-          where: { batchNo },
-          include: { batchToMedicine: { select: { medicine_name: true } } },
+        const batch = await tx.batch.findUnique({
+          where: { id: bId },
+          include: { medicine: { select: { name: true } } },
         });
         if (!batch) {
-          throw new HttpError(
-            409,
-            `Memo cannot be updated because batch "${batchNo}" no longer exists!`
-          );
+          throw new HttpError(404, `Batch "${bId}" no longer exists.`);
         }
 
-        const nextBatchQty = batch.quantity + delta;
-        if (nextBatchQty < 0) {
+        const nextQty = batch.quantity + delta;
+        if (nextQty < 0) {
           throw new HttpError(
             400,
-            `Insufficient stock for "${batch.batchToMedicine.medicine_name}" (${batchNo}): maximum allowed quantity is ${
+            `Insufficient stock for "${batch.medicine.name}" (${batch.batchNo}): maximum allowed quantity is ${
               batch.quantity + oldQty
             }.`
           );
         }
 
-        const nextBatchAmount = Math.max(
-          0,
-          Math.round((batch.total_amount + delta * batch.rate) * 100) / 100
-        );
-
-        await tx.batches.update({
-          where: { batchNo },
-          data: {
-            quantity: nextBatchQty,
-            total_amount: nextBatchAmount,
-          },
+        await tx.batch.update({
+          where: { id: bId },
+          data: { quantity: nextQty },
         });
 
-        medicineStockDelta.set(
-          batch.medicineId,
-          (medicineStockDelta.get(batch.medicineId) || 0) + delta
-        );
-      }
-
-      for (const [medicineId, delta] of medicineStockDelta.entries()) {
-        const inv = await tx.inventory.findUnique({
-          where: { medicineId },
-          select: { total_stock: true },
+        await recordStockMovement(tx, {
+          batchId: bId,
+          userId: req.user!.userId,
+          type: "SALE_EDIT",
+          quantityDelta: delta,
+          balanceAfter: nextQty,
+          referenceType: "SALES_MEMO",
+          referenceId: existingMemo.id,
+          note: `Edited Sales Memo ${memoNo}`,
         });
-        if (inv) {
-          await tx.inventory.update({
-            where: { medicineId },
-            data: { total_stock: Math.max(0, inv.total_stock + delta) },
-          });
-        }
       }
 
-      const total_quantity = normalizedPrices.reduce(
-        (acc, it) => acc + it.quantity,
-        0
-      );
+      const [patient, doctor] = await Promise.all([
+        findOrCreatePatient(tx, {
+          name: patient_name,
+          phone: contact,
+          address: String(memo_body?.address || "").trim() || null,
+        }),
+        findOrCreateDoctor(tx, doctor_name),
+      ]);
 
-      await tx.memo_prices.deleteMany({
-        where: { memoMasterId: existingMemo.memoMasterId },
+      await tx.salesMemoItem.deleteMany({
+        where: { salesMemoId: existingMemo.id },
       });
 
-      await tx.memo_master.update({
-        where: { memoMasterId: existingMemo.memoMasterId },
+      await tx.salesMemo.update({
+        where: { id: existingMemo.id },
         data: {
-          patient_name,
-          doctor_name,
-          contact,
-          transaction_id: String(memo_body?.transaction_id || "").trim() || null,
+          patientId: patient.id,
+          doctorId: doctor.id,
           diagnostics: String(memo_body?.diagnostics || "").trim() || null,
-          address: String(memo_body?.address || "").trim() || null,
-          gross_amount,
-          total_discount,
-          total_gst,
-          grand_total,
-          total_quantity,
-          memo_prices: {
-            create: normalizedPrices,
+          transactionRef: String(memo_body?.transaction_id || "").trim() || null,
+          grossAmount,
+          totalDiscount,
+          totalGst,
+          grandTotal,
+          items: {
+            create: normalizedItems,
           },
         },
       });

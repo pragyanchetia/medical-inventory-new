@@ -1,62 +1,99 @@
-import express, { Request, Response } from "express";
+import express, { Response } from "express";
 import { prisma } from "../db";
 import { MedicineInput } from "../shared/types";
-import { authenticateToken, isAdmin } from "../middleware/auth";
+import { authenticateToken, isAdmin, AuthRequest } from "../middleware/auth";
 import {
   handleRouteError,
   HttpError,
   toNonNegativeNumber,
   toPositiveInt,
 } from "../utils/errorHandler";
+import {
+  computeBatchMetrics,
+  findOrCreateManufacturer,
+  formatDateYmd,
+  getMedicineStockMap,
+  parseDateInput,
+  recordStockMovement,
+} from "../services/inventoryService";
 
 const router = express.Router();
 
-// Get all medicines inventory
+function serializeBatch(
+  batch: any,
+  stockMap: Map<string, number>
+) {
+  const { total_amount, net_pricing } = computeBatchMetrics(batch);
+  return {
+    batchId: batch.id,
+    batchNo: batch.batchNo,
+    quantity: batch.quantity,
+    location: batch.location,
+    mrp: batch.mrp,
+    rate: batch.rate,
+    gst: batch.gstPct,
+    discount: batch.discountPct,
+    total_amount,
+    net_pricing,
+    expiry: formatDateYmd(batch.expiryDate),
+    batchToMedicine: {
+      medicineId: batch.medicine.id,
+      medicine_name: batch.medicine.name,
+      medicine_type: batch.medicine.category,
+      pack: batch.medicine.pack,
+      hsnCode: batch.medicine.hsnCode,
+      mfgBy: batch.medicine.manufacturer?.name || "",
+      mkdBy: batch.medicine.marketerName,
+      total_stock: stockMap.get(batch.medicineId) ?? batch.quantity,
+    },
+  };
+}
+
+// Get all active medicine batches with derived stock & totals
 router.get(
   "/get-all-med",
   authenticateToken,
-  async (_req: Request, res: Response) => {
+  async (_req: AuthRequest, res: Response) => {
     try {
-      const medicines = await prisma.batches.findMany({
-        orderBy: { createdAt: "desc" },
-        include: {
-          batchToMedicine: {
-            select: {
-              medicine_name: true,
-              medicine_type: true,
-              pack: true,
-              hsnCode: true,
-              mfgBy: true,
-              total_stock: true,
+      const [batches, stockMap] = await Promise.all([
+        prisma.batch.findMany({
+          where: { isActive: true },
+          orderBy: { createdAt: "desc" },
+          include: {
+            medicine: {
+              include: { manufacturer: true },
             },
           },
-        },
-      });
-      res.json(medicines);
+        }),
+        getMedicineStockMap(prisma),
+      ]);
+
+      res.json(batches.map((b) => serializeBatch(b, stockMap)));
     } catch (error) {
       handleRouteError(error, res, "Server Error On Fetching Medicines!");
     }
   }
 );
 
-// Add/create new medicine or new batch for existing medicine
+// Add/create new medicine or new batch for existing medicine (with INITIAL StockMovement)
 router.post(
   "/add-new-med",
   authenticateToken,
-  async (req: Request, res: Response) => {
+  async (req: AuthRequest, res: Response) => {
     try {
       const newMedicine: MedicineInput = req.body;
 
       const medicine_name = String(newMedicine?.medicine_name || "").trim();
-      const medicine_type = String(newMedicine?.medicine_type || "NULL").trim() || "NULL";
+      const rawType = String(newMedicine?.medicine_type || "").trim();
+      const category = rawType && rawType.toUpperCase() !== "NULL" ? rawType : null;
       const pack = String(newMedicine?.pack || "").trim();
       const mfgBy = String(newMedicine?.mfgBy || "").trim();
       const mkdBy = String(newMedicine?.mkdBy || "").trim() || null;
       const batchNo = String(newMedicine?.batchNo || "").trim();
       const location = String(newMedicine?.location || "").trim();
-      const expiry = String(newMedicine?.expiry || "").trim();
+      const expiryDate = parseDateInput(newMedicine?.expiry, "Expiry date");
 
-      if (!medicine_name || !pack || !mfgBy || !batchNo || !location || !expiry) {
+      if (!medicine_name || !pack || !mfgBy || !batchNo || !location) {
         return res.status(400).json({
           message:
             "Medicine name, pack, manufacturer, batch no, location, and expiry are required.",
@@ -66,8 +103,8 @@ router.post(
       const quantity = toPositiveInt(newMedicine?.quantity);
       const mrp = toNonNegativeNumber(newMedicine?.mrp);
       const rate = toNonNegativeNumber(newMedicine?.rate);
-      const gst = toNonNegativeNumber(newMedicine?.gst);
-      const discount = toNonNegativeNumber(newMedicine?.discount);
+      const gstPct = toNonNegativeNumber(newMedicine?.gst);
+      const discountPct = toNonNegativeNumber(newMedicine?.discount);
 
       if (quantity === null) {
         return res
@@ -79,93 +116,86 @@ router.post(
           .status(400)
           .json({ message: "MRP and Rate must be greater than 0." });
       }
-      if (gst === null || gst > 100 || discount === null || discount > 100) {
+      if (
+        gstPct === null ||
+        gstPct > 100 ||
+        discountPct === null ||
+        discountPct > 100
+      ) {
         return res
           .status(400)
           .json({ message: "GST and Discount must be between 0% and 100%." });
       }
 
-      let hsnCode: number | null = null;
-      if (
+      const hsnCode =
         newMedicine?.hsnCode !== undefined &&
         newMedicine?.hsnCode !== null &&
         String(newMedicine.hsnCode).trim() !== ""
-      ) {
-        const parsedHsn = Number(newMedicine.hsnCode);
-        if (!Number.isInteger(parsedHsn) || parsedHsn < 0) {
-          return res
-            .status(400)
-            .json({ message: "HSN Code must be a valid integer." });
-        }
-        hsnCode = parsedHsn;
-      }
-
-      const totalAmountPerBatch = Math.round(rate * quantity * 100) / 100;
-      const netPrice =
-        Math.round(
-          (rate + rate * (gst / 100) - rate * (discount / 100)) * 100
-        ) / 100;
+          ? String(newMedicine.hsnCode).trim()
+          : null;
 
       await prisma.$transaction(async (tx) => {
-        const existedBatch = await tx.batches.findUnique({
-          where: { batchNo },
-        });
-        if (existedBatch !== null) {
-          throw new HttpError(406, "Batch Is Already Existed!");
-        }
+        const manufacturer = await findOrCreateManufacturer(tx, mfgBy);
 
-        const existedMedicine = await tx.inventory.findUnique({
-          where: { medicine_name },
+        let medicine = await tx.medicine.findUnique({
+          where: { name: medicine_name },
         });
 
-        if (existedMedicine !== null) {
-          await tx.inventory.update({
-            where: { medicine_name },
+        if (!medicine) {
+          medicine = await tx.medicine.create({
             data: {
-              total_stock: { increment: quantity },
-              medicine_batches: {
-                create: {
-                  batchNo,
-                  quantity,
-                  location,
-                  mrp,
-                  rate,
-                  gst,
-                  discount,
-                  total_amount: totalAmountPerBatch,
-                  net_pricing: netPrice,
-                  expiry,
-                },
-              },
-            },
-          });
-        } else {
-          await tx.inventory.create({
-            data: {
-              medicine_name,
-              medicine_type,
+              name: medicine_name,
+              category,
               pack,
               hsnCode,
-              mfgBy,
-              mkdBy,
-              total_stock: quantity,
-              medicine_batches: {
-                create: {
-                  batchNo,
-                  total_amount: totalAmountPerBatch,
-                  net_pricing: netPrice,
-                  discount,
-                  mrp,
-                  rate,
-                  gst,
-                  quantity,
-                  location,
-                  expiry,
-                },
-              },
+              manufacturerId: manufacturer.id,
+              marketerName: mkdBy,
+              isActive: true,
             },
           });
         }
+
+        // Composite uniqueness check: (medicineId, batchNo)
+        const existingBatch = await tx.batch.findUnique({
+          where: {
+            medicineId_batchNo: {
+              medicineId: medicine.id,
+              batchNo,
+            },
+          },
+        });
+
+        if (existingBatch) {
+          throw new HttpError(
+            406,
+            `Batch "${batchNo}" already exists for "${medicine_name}"!`
+          );
+        }
+
+        const createdBatch = await tx.batch.create({
+          data: {
+            medicineId: medicine.id,
+            batchNo,
+            quantity,
+            mrp,
+            rate,
+            gstPct,
+            discountPct,
+            location,
+            expiryDate,
+            isActive: true,
+          },
+        });
+
+        await recordStockMovement(tx, {
+          batchId: createdBatch.id,
+          userId: req.user!.userId,
+          type: "INITIAL",
+          quantityDelta: quantity,
+          balanceAfter: quantity,
+          referenceType: "MANUAL",
+          note: `Initial stock entry for ${medicine_name} (${batchNo})`,
+        });
       });
 
       res
@@ -177,130 +207,149 @@ router.post(
   }
 );
 
-// Get stocked medicines (available quantity > 0)
+// Get active stocked medicine batches (quantity > 0)
 router.get(
   "/get-stocked-med",
   authenticateToken,
-  async (_req: Request, res: Response) => {
+  async (_req: AuthRequest, res: Response) => {
     try {
-      const medicines = await prisma.batches.findMany({
-        where: {
-          quantity: {
-            gt: 0,
+      const [batches, stockMap] = await Promise.all([
+        prisma.batch.findMany({
+          where: {
+            isActive: true,
+            quantity: { gt: 0 },
           },
-        },
-        include: {
-          batchToMedicine: true,
-        },
-      });
+          orderBy: { expiryDate: "asc" },
+          include: {
+            medicine: {
+              include: { manufacturer: true },
+            },
+          },
+        }),
+        getMedicineStockMap(prisma),
+      ]);
 
-      res.json(medicines);
+      res.json(batches.map((b) => serializeBatch(b, stockMap)));
     } catch (error) {
       handleRouteError(error, res, "Something went wrong. Server Error");
     }
   }
 );
 
-type UpdateStockType = {
-  stockInt: number;
-  batchNo: string;
-  rate: number;
-};
-
-// Add medicine stock to an existing batch
-router.post("/add-med-stock", isAdmin, async (req: Request, res: Response) => {
-  try {
-    const data: UpdateStockType = req.body;
-    const batchNo = String(data?.batchNo || "").trim();
-    const stockInt = toPositiveInt(data?.stockInt);
-    const rate = toNonNegativeNumber(data?.rate);
-
-    if (!batchNo) {
-      return res.status(400).json({ message: "Batch number is required." });
-    }
-    if (stockInt === null) {
-      return res
-        .status(400)
-        .json({ message: "Added stock must be a positive whole number." });
-    }
-    if (rate === null) {
-      return res.status(400).json({ message: "Invalid rate provided." });
-    }
-
-    await prisma.$transaction(async (tx) => {
-      const stock = await tx.batches.findUnique({
-        where: { batchNo },
-      });
-
-      if (!stock) {
-        throw new HttpError(404, `Batch "${batchNo}" not found.`);
-      }
-
-      const effectiveRate = rate > 0 ? rate : stock.rate;
-      const amountIncrement = Math.round(stockInt * effectiveRate * 100) / 100;
-
-      await tx.batches.update({
-        where: { batchNo },
-        data: {
-          quantity: { increment: stockInt },
-          total_amount: { increment: amountIncrement },
-          batchToMedicine: {
-            update: {
-              total_stock: { increment: stockInt },
-            },
-          },
-        },
-      });
-    });
-
-    res.status(201).json({ message: "Stock Updated!" });
-  } catch (error) {
-    handleRouteError(error, res, "Something went wrong. Server Error");
-  }
-});
-
-// Delete batch and keep parent Inventory.total_stock synchronized
-router.delete(
-  "/delete-batch",
+// Add medicine stock to an existing batch (by batchId, with fallback to batchNo)
+router.post(
+  "/add-med-stock",
   isAdmin,
-  async (req: Request, res: Response) => {
+  async (req: AuthRequest, res: Response) => {
     try {
+      const batchId = String(req.body?.batchId || "").trim();
       const batchNo = String(req.body?.batchNo || "").trim();
-      if (!batchNo) {
-        return res.status(400).json({ message: "Batch number is required." });
+      const stockInt = toPositiveInt(req.body?.stockInt);
+
+      if (!batchId && !batchNo) {
+        return res.status(400).json({ message: "Batch identifier is required." });
+      }
+      if (stockInt === null) {
+        return res
+          .status(400)
+          .json({ message: "Added stock must be a positive whole number." });
       }
 
       await prisma.$transaction(async (tx) => {
-        const existing = await tx.batches.findUnique({
-          where: { batchNo },
-          include: {
-            batchToMedicine: {
-              select: { medicineId: true, total_stock: true },
-            },
-          },
-        });
+        const batch = batchId
+          ? await tx.batch.findUnique({ where: { id: batchId } })
+          : await tx.batch.findFirst({ where: { batchNo, isActive: true } });
 
-        if (!existing) {
-          throw new HttpError(404, `Batch "${batchNo}" not found.`);
+        if (!batch || !batch.isActive) {
+          throw new HttpError(404, "Batch not found or archived.");
         }
 
-        await tx.batches.delete({
-          where: { batchNo },
+        const nextQty = batch.quantity + stockInt;
+        await tx.batch.update({
+          where: { id: batch.id },
+          data: { quantity: nextQty },
         });
 
-        const nextTotalStock = Math.max(
-          0,
-          existing.batchToMedicine.total_stock - existing.quantity
-        );
-        await tx.inventory.update({
-          where: { medicineId: existing.medicineId },
-          data: { total_stock: nextTotalStock },
+        await recordStockMovement(tx, {
+          batchId: batch.id,
+          userId: req.user!.userId,
+          type: "ADJUSTMENT",
+          quantityDelta: stockInt,
+          balanceAfter: nextQty,
+          referenceType: "MANUAL",
+          note: "Manual stock top-up",
         });
       });
 
-      res.status(200).json({ message: "Batch is deleted!" });
+      res.status(201).json({ message: "Stock Updated!" });
     } catch (error) {
       handleRouteError(error, res, "Something went wrong. Server Error");
+    }
+  }
+);
+
+// Soft-delete (archive) a batch so historical purchase/sales FKs remain intact
+router.delete(
+  "/delete-batch",
+  isAdmin,
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const batchId = String(req.body?.batchId || "").trim();
+      const batchNo = String(req.body?.batchNo || "").trim();
+
+      if (!batchId && !batchNo) {
+        return res.status(400).json({ message: "Batch identifier is required." });
+      }
+
+      await prisma.$transaction(async (tx) => {
+        const batch = batchId
+          ? await tx.batch.findUnique({ where: { id: batchId } })
+          : await tx.batch.findFirst({ where: { batchNo, isActive: true } });
+
+        if (!batch || !batch.isActive) {
+          throw new HttpError(404, "Batch not found or already archived.");
+        }
+
+        await tx.batch.update({
+          where: { id: batch.id },
+          data: { isActive: false },
+        });
+
+        await recordStockMovement(tx, {
+          batchId: batch.id,
+          userId: req.user!.userId,
+          type: "ARCHIVE",
+          quantityDelta: -batch.quantity,
+          balanceAfter: 0,
+          referenceType: "MANUAL",
+          note: `Batch ${batch.batchNo} archived by admin`,
+        });
+      });
+
+      res.status(200).json({ message: "Batch archived successfully!" });
+    } catch (error) {
+      handleRouteError(error, res, "Something went wrong. Server Error");
+    }
+  }
+);
+
+// Admin-only: Fetch immutable stock movement audit ledger for a batch
+router.get(
+  "/stock-movements/:batchId",
+  isAdmin,
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const { batchId } = req.params;
+      const movements = await prisma.stockMovement.findMany({
+        where: { batchId },
+        orderBy: { createdAt: "desc" },
+        include: {
+          user: { select: { loginId: true, name: true, role: true } },
+        },
+      });
+      res.json(movements);
+    } catch (error) {
+      handleRouteError(error, res, "Failed to fetch stock movement history.");
     }
   }
 );

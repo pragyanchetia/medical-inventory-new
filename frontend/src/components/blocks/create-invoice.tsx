@@ -106,9 +106,9 @@ const CreateInvoice = () => {
 
   const handleSelectedMedicines = (selectedMedicines: GetMedicines[]) => {
     setMedicines((prev) => {
-      const prevByBatch = new Map(prev.map((m) => [m.batchNo, m]));
+      const prevByBatch = new Map(prev.map((m) => [m.batchId, m]));
       return selectedMedicines.map((med) => {
-        const existing = prevByBatch.get(med.batchNo);
+        const existing = prevByBatch.get(med.batchId);
         if (existing) return existing;
         const initialQty = 1;
         return {
@@ -122,12 +122,12 @@ const CreateInvoice = () => {
   };
 
   const handleSelectedMedicineQuantity = (
-    batchNo: string,
+    batchId: string,
     quantity: number
   ) => {
     setMedicines((prev) =>
       prev.map((med) =>
-        med.batchNo === batchNo
+        med.batchId === batchId
           ? {
               ...med,
               quantity,
@@ -199,8 +199,9 @@ const CreateInvoice = () => {
       invoice_No: values.invoiceNo.trim(),
       invoice_date: values.invoiceDate.trim(),
       invoice_details: currentMedicines.map((med) => ({
+        batchId: med.batchId,
         medicine_name: med.batchToMedicine?.medicine_name,
-        medicine_type: med.batchToMedicine?.medicine_type || "NULL",
+        medicine_type: med.batchToMedicine?.medicine_type || null,
         batchNo: med.batchNo,
         quantity: med.quantity,
         mrp: med.mrp,

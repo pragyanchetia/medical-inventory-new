@@ -42,7 +42,7 @@ const MedicineListStocked = ({
   }, [stockOnly]);
 
   const defaultMedicines = medicines.filter((med) =>
-    selectedMedicines?.some((selectedMed) => selectedMed.batchNo === med.batchNo)
+    selectedMedicines?.some((selectedMed) => selectedMed.batchId === med.batchId)
   );
 
   if (isLoading) {
@@ -57,7 +57,7 @@ const MedicineListStocked = ({
         options={medicines}
         value={defaultMedicines}
         disableCloseOnSelect
-        isOptionEqualToValue={(opt, val) => opt.batchNo === val.batchNo}
+        isOptionEqualToValue={(opt, val) => opt.batchId === val.batchId}
         getOptionLabel={(option) =>
           `${option?.batchToMedicine?.medicine_name || ""} (${option.batchNo})`
         }

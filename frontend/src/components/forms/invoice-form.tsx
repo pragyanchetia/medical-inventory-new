@@ -108,7 +108,7 @@ const InvoiceBillingForm: React.FC<MedicinesBillProps> = ({
             <tbody className="divide-y divide-slate-200 text-xs bg-white">
               {selectedMedicines?.length > 0 ? (
                 selectedMedicines.map((med) => (
-                  <tr key={med.batchNo} className="hover:bg-slate-50">
+                  <tr key={med.batchId || med.batchNo} className="hover:bg-slate-50">
                     <td className="py-2.5 px-3 font-semibold text-[#193b4f]">
                       {med?.batchToMedicine?.medicine_name}
                     </td>
@@ -142,7 +142,7 @@ const InvoiceBillingForm: React.FC<MedicinesBillProps> = ({
                           const safeQty = Number.isNaN(raw)
                             ? 0
                             : Math.max(0, Math.floor(raw));
-                          handleSelectedMedicineQuantity(med.batchNo, safeQty);
+                          handleSelectedMedicineQuantity(med.batchId, safeQty);
                         }}
                       />
                     </td>

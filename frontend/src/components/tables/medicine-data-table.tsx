@@ -65,7 +65,7 @@ const MedicineDataTable = () => {
 
   const [removeDeleted, setRemovedDeleted] = useState<string[]>([]);
   const visibleData = filteredData.filter(
-    (med) => !removeDeleted.includes(med.batchNo)
+    (med) => !removeDeleted.includes(med.batchId)
   );
 
   const [updatedDeltas, setUpdatedDeltas] = useState<Record<string, number>>(
@@ -73,16 +73,16 @@ const MedicineDataTable = () => {
   );
 
   const totalStock = visibleData.reduce(
-    (acc, cur) => acc + cur.quantity + (updatedDeltas[cur.batchNo] || 0),
+    (acc, cur) => acc + cur.quantity + (updatedDeltas[cur.batchId] || 0),
     0
   );
   const totalAmount = visibleData.reduce(
     (acc, cur) =>
-      acc + cur.total_amount + (updatedDeltas[cur.batchNo] || 0) * cur.rate,
+      acc + cur.total_amount + (updatedDeltas[cur.batchId] || 0) * cur.rate,
     0
   );
   const lowStockItems = visibleData.filter(
-    (med) => med.quantity + (updatedDeltas[med.batchNo] || 0) < 5
+    (med) => med.quantity + (updatedDeltas[med.batchId] || 0) < 5
   );
 
   const today = new Date();
@@ -107,6 +107,7 @@ const MedicineDataTable = () => {
 
   const handleSubmitStock = async (
     event: React.FormEvent<HTMLFormElement>,
+    batchId: string,
     batchNo: string,
     rate: number
   ) => {
@@ -116,6 +117,7 @@ const MedicineDataTable = () => {
 
     try {
       const res = await server.post("/tableRoute/add-med-stock", {
+        batchId,
         stockInt,
         rate,
         batchNo,
@@ -123,7 +125,7 @@ const MedicineDataTable = () => {
       alertWindow(res.data.message || "Stock updated!");
       setUpdatedDeltas((prev) => ({
         ...prev,
-        [batchNo]: (prev[batchNo] || 0) + stockInt,
+        [batchId]: (prev[batchId] || 0) + stockInt,
       }));
       setQuantity("");
     } catch (error: any) {
@@ -131,16 +133,16 @@ const MedicineDataTable = () => {
     }
   };
 
-  const [confirmBatchNo, setConfirmBatchNo] = useState<string>("");
+  const [confirmBatchId, setConfirmBatchId] = useState<string>("");
 
-  const handleDelete = async (batchNo: string) => {
+  const handleDelete = async (batchId: string, batchNo: string) => {
     try {
       const res = await server.delete("/tableRoute/delete-batch", {
-        data: { batchNo },
+        data: { batchId, batchNo },
       });
-      setRemovedDeleted((prev) => [...prev, batchNo]);
-      setConfirmBatchNo("");
-      alertWindow(res.data?.message || "Batch deleted!");
+      setRemovedDeleted((prev) => [...prev, batchId]);
+      setConfirmBatchId("");
+      alertWindow(res.data?.message || "Batch archived!");
     } catch (error: any) {
       alertWindow(error?.response?.data?.message || "Failed to delete batch.");
     }
@@ -252,9 +254,9 @@ const MedicineDataTable = () => {
                   .slice(page * rowsPerPage, page * rowsPerPage + rowsPerPage)
                   .map((med, key) => {
                     const liveQty =
-                      med.quantity + (updatedDeltas[med.batchNo] || 0);
+                      med.quantity + (updatedDeltas[med.batchId] || 0);
                     return (
-                      <tr key={med.batchNo || key} className="hover:bg-slate-50">
+                      <tr key={med.batchId || key} className="hover:bg-slate-50">
                         <td className="py-2.5 px-3">
                           {page * rowsPerPage + key + 1}
                         </td>
@@ -290,7 +292,12 @@ const MedicineDataTable = () => {
                                 <form
                                   className="flex items-center gap-2"
                                   onSubmit={(ev) =>
-                                    handleSubmitStock(ev, med.batchNo, med.rate)
+                                    handleSubmitStock(
+                                      ev,
+                                      med.batchId,
+                                      med.batchNo,
+                                      med.rate
+                                    )
                                   }
                                 >
                                   <Input
@@ -329,14 +336,16 @@ const MedicineDataTable = () => {
                         </td>
                         {isAdmin && (
                           <td className="py-2.5 px-3 whitespace-nowrap">
-                            {confirmBatchNo === med.batchNo ? (
+                            {confirmBatchId === med.batchId ? (
                               <div className="inline-flex gap-1">
                                 <Button
                                   type="button"
                                   variant="destructive"
                                   size="sm"
                                   className="h-7 px-2 text-xs"
-                                  onClick={() => handleDelete(med.batchNo)}
+                                  onClick={() =>
+                                    handleDelete(med.batchId, med.batchNo)
+                                  }
                                 >
                                   Sure?
                                 </Button>
@@ -345,7 +354,7 @@ const MedicineDataTable = () => {
                                   variant="outline"
                                   size="sm"
                                   className="h-7 px-2 text-xs"
-                                  onClick={() => setConfirmBatchNo("")}
+                                  onClick={() => setConfirmBatchId("")}
                                 >
                                   No
                                 </Button>
@@ -355,7 +364,7 @@ const MedicineDataTable = () => {
                                 type="button"
                                 size="sm"
                                 className="h-7 w-7 p-0"
-                                onClick={() => setConfirmBatchNo(med.batchNo)}
+                                onClick={() => setConfirmBatchId(med.batchId)}
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
                               </Button>

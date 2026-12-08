@@ -74,6 +74,7 @@ const EditMemo = ({ openEdit, memoId }: handleEditProps) => {
         });
         const initialMeds: GetMedicines[] = (fetched?.memo_prices || []).map(
           (src: any) => ({
+            batchId: src.batchId,
             batchNo: src.batchNo,
             expiry: src.expiry,
             quantity: src.quantity,
@@ -195,6 +196,7 @@ const EditMemo = ({ openEdit, memoId }: handleEditProps) => {
       grand_total: currentTotals.grandTotal,
       total_quantity: currentTotals.total_quantity,
       memo_prices: currentMedicines.map((med) => ({
+        batchId: med.batchId,
         memoNo: memoId,
         medicine_name: med.batchToMedicine?.medicine_name,
         batchNo: med.batchNo,
@@ -301,9 +303,9 @@ const EditMemo = ({ openEdit, memoId }: handleEditProps) => {
 
   const handleSelectedMedicines = (selectedMedicines: GetMedicines[]) => {
     setMedicines((prev) => {
-      const prevByBatch = new Map(prev.map((m) => [m.batchNo, m]));
+      const prevByBatch = new Map(prev.map((m) => [m.batchId, m]));
       return selectedMedicines.map((med) => {
-        const existing = prevByBatch.get(med.batchNo);
+        const existing = prevByBatch.get(med.batchId);
         if (existing) return existing;
         const available = med.quantity;
         const initialQty = available > 0 ? 1 : 0;
@@ -318,12 +320,12 @@ const EditMemo = ({ openEdit, memoId }: handleEditProps) => {
   };
 
   const handleSelectedMedicineQuantity = (
-    batchNo: string,
+    batchId: string,
     quantity: number
   ) => {
     setMedicines((prev) =>
       prev.map((med) => {
-        if (med.batchNo !== batchNo) return med;
+        if (med.batchId !== batchId) return med;
         const clamped =
           med.availableStock !== undefined
             ? Math.min(quantity, med.availableStock)

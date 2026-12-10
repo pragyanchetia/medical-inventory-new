@@ -6,7 +6,10 @@
     "dev": "nodemon",
     "build": "npm install && prisma generate && npx tsc && shx mkdir -p dist/prisma && shx cp -r prisma/* dist/prisma",
     "start": "node ./dist/index.js",
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "vitest run",
+    "test:unit": "vitest run tests/unit",
+    "test:api": "vitest run tests/api",
+    "test:watch": "vitest"
   },
   "keywords": [],
   "author": "",
@@ -18,13 +21,16 @@
     "@types/jsonwebtoken": "^9.0.6",
     "@types/multer": "^1.4.12",
     "@types/node": "^20.14.6",
+    "@types/supertest": "^6.0.3",
     "nodemon": "^3.1.4",
     "prisma": "^5.15.1",
     "shx": "^0.3.4",
+    "supertest": "^7.3.2",
     "ts-node": "^10.9.2",
-    "typescript": "^5.5.4"
+    "typescript": "^5.5.4",
+    "vitest": "^3.2.7"
   },
-  "dependencies": { 
+  "dependencies": {
     "@prisma/client": "^5.15.1",
     "bcryptjs": "^2.4.3",
     "cors": "^2.8.5",

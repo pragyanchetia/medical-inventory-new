@@ -9,3 +9,5 @@ src-tauri/binaries/*.exe
 src-tauri/binaries/backend-*
 src-tauri/resources/prisma/*.node
 src-tauri/resources/prisma/*.db
+playwright-report/
+test-results/

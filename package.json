@@ -19,9 +19,16 @@
     "frontend:export": "node scripts/export-frontend.mjs",
     "desktop:prepare": "node scripts/build-desktop-assets.mjs",
     "desktop:dev": "node scripts/build-sidecar.mjs && tauri dev",
-    "desktop:build": "tauri build"
+    "desktop:build": "tauri build",
+    "test:backend": "npm test --prefix backend",
+    "test:backend:unit": "npm run test:unit --prefix backend",
+    "test:backend:api": "npm run test:api --prefix backend",
+    "test:frontend": "npm test --prefix frontend",
+    "test:e2e": "playwright test",
+    "test:all": "npm run test:backend && npm run test:frontend && npm run test:e2e"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@tauri-apps/cli": "^2.2.0",
     "esbuild": "^0.24.2",
     "postject": "^1.0.0-alpha.6"

@@ -4,6 +4,20 @@ A full-stack desktop application for pharmacy retail, wholesale purchase invoici
 
 ---
 
+## Download for Windows (`.exe`)
+
+Download and run the standalone Windows installer — no Node.js, Rust, or database setup required:
+
+- **[Download Medical Store RMS v1.0.0 (Windows x64 `.exe` Installer — 29.3 MB)](https://github.com/pragyanchetia/medical-inventory-new/raw/main/releases/Medical-Store-RMS-1.0.0-x64-setup.exe)**
+- Local repo path: [`releases/Medical-Store-RMS-1.0.0-x64-setup.exe`](releases/Medical-Store-RMS-1.0.0-x64-setup.exe)
+
+### Quick Install
+1. Download `Medical-Store-RMS-1.0.0-x64-setup.exe` using the link above.
+2. Double-click the installer and follow the setup wizard (installs per-user; no admin privileges required).
+3. Launch **Medical Store RMS** from the Start Menu or Desktop shortcut and complete the one-time **Shop & Admin** registration.
+
+---
+
 ## Key Features
 
 - **Role-Based Access Control (Admin & Employer)**
@@ -104,6 +118,32 @@ Generated artifacts:
 - `src-tauri/target/release/medical-store-rms.exe`
 - `src-tauri/target/release/bundle/nsis/Medical Store RMS_1.0.0_x64-setup.exe`
 - `src-tauri/target/release/bundle/msi/Medical Store RMS_1.0.0_x64_en-US.msi`
+
+---
+
+## Testing
+
+The project includes full **backend unit**, **API integration**, **frontend unit/component**, and **Playwright end-to-end (E2E)** test suites. All API and E2E tests run against isolated temporary SQLite databases and never modify `backend/prisma/dev.db`.
+
+```bash
+# Backend unit tests (Vitest)
+npm run test:backend:unit
+
+# Backend API integration tests (Vitest + Supertest)
+npm run test:backend:api
+
+# All backend tests
+npm run test:backend
+
+# Frontend unit & component tests (Vitest + React Testing Library)
+npm run test:frontend
+
+# End-to-end tests (Playwright Chromium against live backend + frontend)
+npm run test:e2e
+
+# Run all suites sequentially
+npm run test:all
+```
 
 ---
 
